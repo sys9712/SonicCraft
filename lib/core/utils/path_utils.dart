@@ -1,0 +1,155 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// 跨平台路徑處理、安全暫存檔命名與原子替換工具。
+///
+/// 所有路徑操作皆使用 `package:path`，禁止手動拼接分隔符。
+class PathUtils {
+  const PathUtils._();
+
+  static const String tempMp3Suffix = '.tmp.mp3';
+
+  /// 判斷路徑是否為本工具產生的暫存 MP3 檔案。
+  static bool isTempMp3(String filePath) {
+    return filePath.toLowerCase().endsWith(tempMp3Suffix);
+  }
+
+  /// 判斷路徑是否為合法的 MP3 檔案（排除暫存檔）。
+  static bool isMp3File(String filePath) {
+    final lower = filePath.toLowerCase();
+    return lower.endsWith('.mp3') && !lower.endsWith(tempMp3Suffix);
+  }
+
+  /// 產生同目錄下的安全暫存檔路徑（`<stem>.tmp.mp3`）。
+  static String buildTempMp3Path(String targetPath) {
+    final dir = p.dirname(targetPath);
+    final stem = p.basenameWithoutExtension(targetPath);
+    return p.join(dir, '$stem$tempMp3Suffix');
+  }
+
+  /// 根據輸出目錄與原始檔名產生另存目標路徑。
+  static String buildOutputPathInDir(String sourcePath, String outputDir) {
+    final name = p.basename(sourcePath);
+    return p.join(outputDir, name);
+  }
+
+  /// 產生與合併輸出 MP3 同名但副檔名為 `.txt` 的時間紀錄檔路徑。
+  static String buildChapterTxtPath(String mergedMp3Path) {
+    final dir = p.dirname(mergedMp3Path);
+    final stem = p.basenameWithoutExtension(mergedMp3Path);
+    return p.join(dir, '$stem.txt');
+  }
+
+  /// 將 FFmpeg concat demuxer `list.txt` 中的檔案路徑進行跳脫：
+  /// 將單引號 `'` 跳脫為 `'\''`，供 `file '<escaped>'` 使用。
+  static String escapeForConcatList(String filePath) {
+    final normalized = p.normalize(filePath);
+    return normalized.replaceAll("'", r"'\''");
+  }
+
+  /// 確認暫存檔存在且大小大於 0 後，以原子方式替換目標檔案。
+  ///
+  /// 在 POSIX 系統直接使用 `rename` 原子覆蓋；在 Windows 若目標已存在導致
+  /// `rename` 失敗，則先安全備份原檔再替換並清理備份，避免原檔損毀。
+  static Future<void> atomicReplaceFile({
+    required String tempPath,
+    required String targetPath,
+  }) async {
+    final tempFile = File(tempPath);
+    if (!await tempFile.exists()) {
+      throw FileSystemException('暫存輸出檔不存在，取消覆蓋原檔', tempPath);
+    }
+
+    final tempSize = await tempFile.length();
+    if (tempSize <= 0) {
+      await safeDelete(tempPath);
+      throw FileSystemException('暫存輸出檔大小為 0，取消覆蓋原檔', tempPath);
+    }
+
+    try {
+      await tempFile.rename(targetPath);
+      return;
+    } on FileSystemException {
+      if (!Platform.isWindows) rethrow;
+    }
+
+    // Windows 目標檔案存在時的備援安全替換流程。
+    final targetFile = File(targetPath);
+    final backupPath = p.join(
+      p.dirname(targetPath),
+      '${p.basename(targetPath)}.bak',
+    );
+    final backupFile = File(backupPath);
+
+    if (await backupFile.exists()) {
+      await backupFile.delete();
+    }
+
+    var movedOriginalToBackup = false;
+    try {
+      if (await targetFile.exists()) {
+        await targetFile.rename(backupPath);
+        movedOriginalToBackup = true;
+      }
+      await tempFile.rename(targetPath);
+      if (movedOriginalToBackup && await backupFile.exists()) {
+        await backupFile.delete();
+      }
+    } catch (_) {
+      if (movedOriginalToBackup &&
+          await backupFile.exists() &&
+          !await targetFile.exists()) {
+        await backupFile.rename(targetPath);
+      }
+      rethrow;
+    }
+  }
+
+  /// 安全刪除檔案（若不存在則忽略）。
+  static Future<void> safeDelete(String filePath) async {
+    final file = File(filePath);
+    if (await file.exists()) {
+      try {
+        await file.delete();
+      } catch (_) {
+        // 忽略無法刪除的殘留暫存檔
+      }
+    }
+  }
+
+  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `.mp3` 檔案路徑清單。
+  static Future<List<String>> collectMp3Files(
+    Iterable<String> inputPaths,
+  ) async {
+    final seen = <String>{};
+    final result = <String>[];
+
+    void addIfValid(String filePath) {
+      if (!isMp3File(filePath)) return;
+      final canonical = p.canonicalize(filePath);
+      if (seen.add(canonical)) {
+        result.add(p.normalize(filePath));
+      }
+    }
+
+    for (final rawPath in inputPaths) {
+      final type = await FileSystemEntity.type(rawPath);
+      if (type == FileSystemEntityType.file) {
+        addIfValid(rawPath);
+      } else if (type == FileSystemEntityType.directory) {
+        final dir = Directory(rawPath);
+        await for (final entity in dir.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          if (entity is File) {
+            addIfValid(entity.path);
+          }
+        }
+      }
+    }
+
+    return result;
+  }
+}

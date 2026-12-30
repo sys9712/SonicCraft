@@ -1,0 +1,131 @@
+name: Build Desktop Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_macos:
+        description: '編譯 macOS (.zip)'
+        type: boolean
+        default: true
+      build_windows:
+        description: '編譯 Windows x64 (.zip)'
+        type: boolean
+        default: true
+      build_linux:
+        description: '編譯 Linux x64 (.tar.gz)'
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-macos:
+    name: Build macOS
+    if: github.event_name != 'workflow_dispatch' || inputs.build_macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable macOS desktop & install dependencies
+        run: |
+          flutter config --enable-macos-desktop
+          flutter pub get
+
+      - name: Analyze & test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build macOS release
+        run: flutter build macos --release
+
+      - name: Package macOS artifact
+        run: |
+          APP_PATH=$(ls -d build/macos/Build/Products/Release/*.app | head -n 1)
+          ditto -c -k --keepParent "$APP_PATH" SonicCraft-macos.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonicCraft-macos
+          path: SonicCraft-macos.zip
+
+  build-windows:
+    name: Build Windows x64
+    if: github.event_name != 'workflow_dispatch' || inputs.build_windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Windows desktop & install dependencies
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+
+      - name: Analyze & test
+        shell: pwsh
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build Windows release
+        shell: pwsh
+        run: flutter build windows --release
+
+      - name: Package Windows artifact
+        shell: pwsh
+        run: Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "SonicCraft-windows-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonicCraft-windows-x64
+          path: SonicCraft-windows-x64.zip
+
+  build-linux:
+    name: Build Linux x64
+    if: github.event_name != 'workflow_dispatch' || inputs.build_linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libxi-dev liblzma-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Linux desktop & install dependencies
+        run: |
+          flutter config --enable-linux-desktop
+          flutter pub get
+
+      - name: Analyze & test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build Linux release
+        run: flutter build linux --release
+
+      - name: Package Linux artifact
+        run: tar -czf SonicCraft-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SonicCraft-linux-x64
+          path: SonicCraft-linux-x64.tar.gz

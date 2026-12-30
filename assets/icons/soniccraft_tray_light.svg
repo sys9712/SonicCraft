@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- Dark charcoal monochrome silhouette for light menu bar / taskbar -->
+  <path d="M 1.5 12 L 4.5 12 C 5.8 12, 6.4 7.5, 7.6 7.5 C 8.8 7.5, 9.4 16, 10.6 16 C 11.8 16, 12.2 4.5, 13.4 4.5 C 14.6 4.5, 15.1 19.5, 16.3 19.5 C 17.5 19.5, 18.1 9, 19.2 9 C 20.1 9, 20.6 12, 21.5 12 L 22.5 12"
+        fill="none"
+        stroke="#1E1E22"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"/>
+  <rect x="11.4" y="9.8" width="2.8" height="4.6" rx="1.4" fill="#1E1E22"/>
+</svg>

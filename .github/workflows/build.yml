@@ -7,6 +7,15 @@ on:
         description: '編譯 macOS (.zip)'
         type: boolean
         default: true
+      macos_runner:
+        description: 'macOS Runner（arm64 擁塞時建議選 intel）'
+        type: choice
+        default: 'macos-15-intel'
+        options:
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-latest
       build_windows:
         description: '編譯 Windows x64 (.zip)'
         type: boolean
@@ -23,7 +32,7 @@ jobs:
   build-macos:
     name: Build macOS
     if: github.event_name != 'workflow_dispatch' || inputs.build_macos
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
 

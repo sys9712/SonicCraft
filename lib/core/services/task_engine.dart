@@ -181,6 +181,16 @@ class TaskEngine {
           }
         }
 
+        if (currentSession.items[itemIndex].status == TaskStatus.completed ||
+            currentSession.items[itemIndex].status == TaskStatus.cancelled) {
+          final cleaned = await SessionService.cleanupTempFilesForItem(
+            currentSession.items[itemIndex],
+          );
+          if (cleaned > 0) {
+            _logService.info(tag, '已自動清理 $cleaned 個暫存檔：$displayName');
+          }
+        }
+
         await _sessionService.save(currentSession);
         onSessionUpdated?.call(currentSession);
       }
@@ -214,6 +224,16 @@ class TaskEngine {
                     currentSession.completedCount == 0
                 ? SessionStatus.failed
                 : SessionStatus.completed);
+
+      if (finalStatus == SessionStatus.completed ||
+          finalStatus == SessionStatus.cancelled) {
+        final cleanedTotal = await SessionService.cleanupTempFilesForSession(
+          currentSession,
+        );
+        if (cleanedTotal > 0) {
+          _logService.info(tag, '任務結束已清理 $cleanedTotal 個殘留暫存檔');
+        }
+      }
 
       currentSession = currentSession.copyWith(
         status: finalStatus,

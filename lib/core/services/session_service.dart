@@ -68,6 +68,46 @@ class SessionService {
     }
   }
 
+  /// 清理單一任務項目殘留的暫存檔（`*.tmp.mp3` 及確認目標檔健全時的 `*.bak`）。
+  static Future<int> cleanupTempFilesForItem(TaskItem item) async {
+    var cleaned = 0;
+    final tempCandidates = <String>{
+      if (item.tempPath != null && item.tempPath!.isNotEmpty) item.tempPath!,
+      PathUtils.buildTempMp3Path(item.outputPath),
+      PathUtils.buildTempMp3Path(item.sourcePath),
+    };
+
+    for (final candidate in tempCandidates) {
+      if (await File(candidate).exists()) {
+        await PathUtils.safeDelete(candidate);
+        cleaned++;
+      }
+    }
+
+    // Windows 安全替換備份檔僅在目標檔已存在且大小 > 0 時才清理，避免誤刪唯一副本。
+    for (final targetPath in <String>{item.outputPath, item.sourcePath}) {
+      final backupPath = '$targetPath.bak';
+      if (await File(backupPath).exists()) {
+        final targetFile = File(targetPath);
+        if (await targetFile.exists() && await targetFile.length() > 0) {
+          await PathUtils.safeDelete(backupPath);
+          cleaned++;
+        }
+      }
+    }
+
+    return cleaned;
+  }
+
+  /// 清理整個工作階段所有項目的殘留暫存檔。
+  static Future<int> cleanupTempFilesForSession(TaskSession session) async {
+    var total = 0;
+    for (final item in session.items) {
+      total += await cleanupTempFilesForItem(item);
+    }
+    return total;
+  }
+
   /// 啟動時檢查是否存在未完成（`status == running`）的任務快照：
   /// 1. 清理殘留的 `*.tmp.mp3` 暫存檔。
   /// 2. 將停留在 `processing` 的項目重置為 `pending`。
@@ -82,19 +122,7 @@ class SessionService {
     final recoveredItems = <TaskItem>[];
 
     for (final item in session.items) {
-      final tempCandidates = <String>{
-        if (item.tempPath != null && item.tempPath!.isNotEmpty) item.tempPath!,
-        PathUtils.buildTempMp3Path(item.outputPath),
-        PathUtils.buildTempMp3Path(item.sourcePath),
-      };
-
-      for (final candidate in tempCandidates) {
-        final tempFile = File(candidate);
-        if (await tempFile.exists()) {
-          await PathUtils.safeDelete(candidate);
-          cleanedTempCount++;
-        }
-      }
+      cleanedTempCount += await cleanupTempFilesForItem(item);
 
       if (item.status == TaskStatus.processing) {
         recoveredItems.add(item.copyWith(status: TaskStatus.pending));
@@ -104,10 +132,7 @@ class SessionService {
     }
 
     if (cleanedTempCount > 0) {
-      _logService?.info(
-        'SESSION',
-        '啟動復原已清理 $cleanedTempCount 個殘留 .tmp.mp3 暫存檔',
-      );
+      _logService?.info('SESSION', '啟動復原已清理 $cleanedTempCount 個殘留暫存檔');
     }
 
     final hasPending = recoveredItems.any(

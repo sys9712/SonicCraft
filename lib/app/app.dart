@@ -22,6 +22,8 @@ import '../core/services/tray_service.dart';
 import '../core/utils/natural_sort.dart';
 import '../core/utils/path_utils.dart';
 import '../core/utils/text_encoding_fixer.dart';
+import '../features/denoise/denoise_view.dart';
+import '../features/extract_audio/extract_audio_view.dart';
 import '../features/merge/merge_view.dart';
 import '../features/normalize/normalize_view.dart';
 import '../features/queue/bottom_task_bar.dart';
@@ -30,9 +32,9 @@ import '../features/settings/settings_view.dart';
 import '../features/text_fix/text_fix_view.dart';
 import 'theme.dart';
 
-enum _AppPage { normalize, merge, textFix, settings }
+enum _AppPage { normalize, merge, textFix, extractAudio, denoise, settings }
 
-/// 音律工坊 · SonicCraft 應用程式根節點（支援 10 種主題與全域字型縮放）。
+/// 音律工坊 · SonicCraft 應用程式根節點（支援 15 種主題與全域字型縮放）。
 class Mp3ToolboxApp extends StatefulWidget {
   const Mp3ToolboxApp({super.key, this.singleInstanceService});
 
@@ -147,11 +149,27 @@ class _MainShellState extends State<MainShell> {
   final List<AudioFileItem> _mergeItems = <AudioFileItem>[];
   MergeSortMode _mergeSortMode = MergeSortMode.naturalName;
   bool _normalizeBeforeMerge = false;
+  double _mergeGapSeconds = 0;
 
   // 工具 3：編碼與繁簡修正狀態
   final List<AudioFileItem> _textFixItems = <AudioFileItem>[];
   final Map<String, TaskStatus> _textFixStatuses = <String, TaskStatus>{};
   bool _textFixConvertS2T = false;
+  bool _textFixFolderNames = false;
+
+  // 工具 4：影片抽音訊狀態
+  final List<AudioFileItem> _extractItems = <AudioFileItem>[];
+  final Map<String, TaskStatus> _extractStatuses = <String, TaskStatus>{};
+  int _extractBitrateKbps = 192;
+  bool _extractSaveBesideSource = true;
+  String? _extractOutputDir;
+
+  // 工具 5：簡易降噪與人聲增強狀態
+  final List<AudioFileItem> _denoiseItems = <AudioFileItem>[];
+  final Map<String, TaskStatus> _denoiseStatuses = <String, TaskStatus>{};
+  DenoisePreset _denoisePreset = DenoisePreset.lightNoise;
+  bool _denoiseOverwriteOriginal = true;
+  String? _denoiseOutputDir;
 
   // 共用任務執行狀態
   TaskSession? _activeSession;
@@ -164,6 +182,7 @@ class _MainShellState extends State<MainShell> {
     super.initState();
     _preserveFolderStructure = widget.settings.preserveFolderStructure;
     _textFixConvertS2T = widget.settings.autoConvertS2T;
+    _textFixFolderNames = widget.settings.fixFolderNames;
 
     _logService = LogService();
     _sessionService = SessionService(logService: _logService);
@@ -205,6 +224,11 @@ class _MainShellState extends State<MainShell> {
     if (oldWidget.settings.autoConvertS2T != widget.settings.autoConvertS2T) {
       setState(() {
         _textFixConvertS2T = widget.settings.autoConvertS2T;
+      });
+    }
+    if (oldWidget.settings.fixFolderNames != widget.settings.fixFolderNames) {
+      setState(() {
+        _textFixFolderNames = widget.settings.fixFolderNames;
       });
     }
     if (oldWidget.settings.preserveFolderStructure !=
@@ -287,6 +311,8 @@ class _MainShellState extends State<MainShell> {
     _AppPage.normalize => '返回音量平均化',
     _AppPage.merge => '返回 MP3 合併',
     _AppPage.textFix => '返回編碼與繁簡修正',
+    _AppPage.extractAudio => '返回影片抽音訊',
+    _AppPage.denoise => '返回簡易降噪',
     _AppPage.settings => '返回主頁',
   };
 
@@ -303,6 +329,12 @@ class _MainShellState extends State<MainShell> {
         case ToolType.textFix:
           _textFixItems.clear();
           _textFixStatuses.clear();
+        case ToolType.extractAudio:
+          _extractItems.clear();
+          _extractStatuses.clear();
+        case ToolType.denoise:
+          _denoiseItems.clear();
+          _denoiseStatuses.clear();
       }
       if (_activeSession?.toolType == tool) {
         _activeSession = null;
@@ -543,10 +575,23 @@ class _MainShellState extends State<MainShell> {
     ToolType.normalize => _normalizeItems,
     ToolType.merge => _mergeItems,
     ToolType.textFix => _textFixItems,
+    ToolType.extractAudio => _extractItems,
+    ToolType.denoise => _denoiseItems,
   };
 
+  String Function(String segment)? get _folderSegmentFixer =>
+      widget.settings.fixFolderNames
+      ? (segment) => TextEncodingFixer.analyzeText(
+          segment,
+          convertS2T: widget.settings.autoConvertS2T,
+        ).fixed
+      : null;
+
   Future<void> _ingestPaths(List<String> rawPaths, ToolType targetTool) async {
-    final entries = await PathUtils.collectMp3Entries(rawPaths);
+    final isVideo = targetTool == ToolType.extractAudio;
+    final entries = isVideo
+        ? await PathUtils.collectVideoEntries(rawPaths)
+        : await PathUtils.collectMp3Entries(rawPaths);
     if (entries.isEmpty || !mounted) return;
 
     final targetList = _listForTool(targetTool);
@@ -575,18 +620,19 @@ class _MainShellState extends State<MainShell> {
 
     if (newlyAdded.isEmpty || !mounted) return;
 
+    final mediaLabel = isVideo ? '影片' : 'MP3';
     setState(() {
       targetList.addAll(newlyAdded);
       if (targetTool == ToolType.merge) {
         _applyMergeSort(_mergeSortMode);
       }
-      _statusSummary = '已載入 ${newlyAdded.length} 個 MP3，背景掃描時長與標籤中...';
+      _statusSummary = '已載入 ${newlyAdded.length} 個$mediaLabel，背景掃描資訊與標籤中...';
     });
     _updateTrayStatus();
 
     _logService.info(
       targetTool.logTag,
-      '已載入 ${newlyAdded.length} 個 MP3 檔案，開始背景掃描音訊資訊',
+      '已載入 ${newlyAdded.length} 個$mediaLabel檔案，開始背景掃描媒體資訊',
     );
     unawaited(_scanDurationsInBackground(newlyAdded, targetTool));
   }
@@ -613,15 +659,18 @@ class _MainShellState extends State<MainShell> {
 
     if (!mounted || generation != _scanGeneration) return;
     if (!_isRunning) {
-      setState(() => _statusSummary = '音訊與標籤資訊掃描完成');
+      setState(() => _statusSummary = '媒體與標籤資訊掃描完成');
       _updateTrayStatus();
     }
   }
 
   Future<void> _pickFiles(ToolType targetTool) async {
+    final extensions = targetTool == ToolType.extractAudio
+        ? PathUtils.videoExtensions.map((e) => e.substring(1)).toList()
+        : const <String>['mp3'];
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const <String>['mp3'],
+      allowedExtensions: extensions,
       allowMultiple: true,
     );
     if (result == null) return;
@@ -630,7 +679,9 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _pickFolder(ToolType targetTool) async {
     final dirPath = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: '選擇包含 MP3 的資料夾',
+      dialogTitle: targetTool == ToolType.extractAudio
+          ? '選擇包含影片的資料夾'
+          : '選擇包含 MP3 的資料夾',
     );
     if (dirPath == null || dirPath.isEmpty) return;
     await _ingestPaths(<String>[dirPath], targetTool);
@@ -642,6 +693,22 @@ class _MainShellState extends State<MainShell> {
     );
     if (dirPath == null || dirPath.isEmpty || !mounted) return;
     setState(() => _normalizeOutputDir = dirPath);
+  }
+
+  Future<void> _pickExtractOutputDir() async {
+    final dirPath = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '選擇影片抽音訊輸出目錄',
+    );
+    if (dirPath == null || dirPath.isEmpty || !mounted) return;
+    setState(() => _extractOutputDir = dirPath);
+  }
+
+  Future<void> _pickDenoiseOutputDir() async {
+    final dirPath = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '選擇簡易降噪輸出目錄',
+    );
+    if (dirPath == null || dirPath.isEmpty || !mounted) return;
+    setState(() => _denoiseOutputDir = dirPath);
   }
 
   void _applyMergeSort(MergeSortMode mode) {
@@ -706,6 +773,7 @@ class _MainShellState extends State<MainShell> {
               sourceRootDir: item.sourceRootDir,
               preserveStructure: _preserveFolderStructure,
               includeRootFolderName: true,
+              transformFolderSegment: _folderSegmentFixer,
             );
       final tempPath = _overwriteOriginal
           ? PathUtils.buildTempMp3Path(outPath)
@@ -734,6 +802,7 @@ class _MainShellState extends State<MainShell> {
         'preserveFolderStructure': _preserveFolderStructure,
         'fixEncodingAndTags': applyTextFix,
         'autoConvertS2T': widget.settings.autoConvertS2T,
+        'fixFolderNames': widget.settings.fixFolderNames,
       },
     );
 
@@ -824,6 +893,7 @@ class _MainShellState extends State<MainShell> {
       );
 
       if (finished.status == SessionStatus.completed) {
+        await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
     } finally {
@@ -850,6 +920,7 @@ class _MainShellState extends State<MainShell> {
         : '$savePath.mp3';
 
     final applyTextFix = widget.settings.applyTextFixInTools;
+    final gapMs = (_mergeGapSeconds * 1000).round();
     final chapterTitles = applyTextFix
         ? _mergeItems
               .map(
@@ -879,6 +950,7 @@ class _MainShellState extends State<MainShell> {
       ],
       options: <String, dynamic>{
         'normalizeBeforeMerge': _normalizeBeforeMerge,
+        'gapMs': gapMs,
         'outputMp3Path': outputMp3Path,
         'fixEncodingAndTags': applyTextFix,
       },
@@ -910,6 +982,7 @@ class _MainShellState extends State<MainShell> {
             outputMp3Path: outputMp3Path,
             chapterTitles: chapterTitles,
             normalizeBeforeMerge: _normalizeBeforeMerge,
+            gapMs: gapMs,
             targetLufs: _targetLufs,
             isCancelled: isCancelled,
             onProgress: (msg) {
@@ -929,6 +1002,7 @@ class _MainShellState extends State<MainShell> {
       );
 
       if (finished.status == SessionStatus.completed) {
+        await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
     } finally {
@@ -939,14 +1013,17 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  /// 啟動獨立工具 3：編碼與繁簡修正（標籤重寫 + 檔名安全重新命名）。
+  /// 啟動獨立工具 3：編碼與繁簡修正（標籤重寫 + 檔名與可選資料夾名稱安全重新命名）。
   Future<void> _startTextFix() async {
     if (_isRunning || _textFixItems.isEmpty) return;
 
     final targets = _textFixItems
         .map(
-          (item) =>
-              ItemTextFixPreview.analyze(item, convertS2T: _textFixConvertS2T),
+          (item) => ItemTextFixPreview.analyze(
+            item,
+            convertS2T: _textFixConvertS2T,
+            fixFolderNames: _textFixFolderNames,
+          ),
         )
         .where((preview) => preview.needsFix)
         .toList();
@@ -971,7 +1048,10 @@ class _MainShellState extends State<MainShell> {
             ),
           )
           .toList(),
-      options: <String, dynamic>{'convertS2T': _textFixConvertS2T},
+      options: <String, dynamic>{
+        'convertS2T': _textFixConvertS2T,
+        'fixFolderNames': _textFixFolderNames,
+      },
     );
 
     final previewById = <String, ItemTextFixPreview>{
@@ -1047,7 +1127,333 @@ class _MainShellState extends State<MainShell> {
         },
       );
 
+      // 若勾選修正資料夾名稱且未被取消，由最深層往淺層安全重命名避免路徑失效。
+      if (_textFixFolderNames && finished.status != SessionStatus.cancelled) {
+        final folderMap = <String, String>{};
+        for (final target in targets) {
+          for (final entry in target.folderChanges.entries) {
+            folderMap[entry.key] = entry.value.fixed;
+          }
+        }
+        final sortedDirs = folderMap.keys.toList()
+          ..sort((a, b) => p.split(b).length.compareTo(p.split(a).length));
+
+        for (final oldDir in sortedDirs) {
+          if (!await Directory(oldDir).exists()) continue;
+          final newDirName = folderMap[oldDir]!;
+          try {
+            final newDir = await PathUtils.safeRenameDirectory(
+              sourceDirPath: oldDir,
+              newDirName: newDirName,
+            );
+            if (newDir == oldDir) continue;
+            _logService.info(
+              'TEXTFIX',
+              '已修正資料夾名稱：${p.basename(oldDir)} → ${p.basename(newDir)}',
+            );
+            if (mounted) {
+              setState(() {
+                for (var i = 0; i < _textFixItems.length; i++) {
+                  final cur = _textFixItems[i];
+                  String? nextPath;
+                  String? nextRoot = cur.sourceRootDir;
+                  if (p.isWithin(oldDir, cur.path)) {
+                    final rel = p.relative(cur.path, from: oldDir);
+                    nextPath = p.join(newDir, rel);
+                  }
+                  if (cur.sourceRootDir != null) {
+                    if (p.canonicalize(cur.sourceRootDir!) ==
+                        p.canonicalize(oldDir)) {
+                      nextRoot = newDir;
+                    } else if (p.isWithin(oldDir, cur.sourceRootDir!)) {
+                      nextRoot = p.join(
+                        newDir,
+                        p.relative(cur.sourceRootDir!, from: oldDir),
+                      );
+                    }
+                  }
+                  if (nextPath != null || nextRoot != cur.sourceRootDir) {
+                    final resolvedPath = nextPath ?? cur.path;
+                    _textFixItems[i] = cur.copyWith(
+                      path: resolvedPath,
+                      fileName: p.basename(resolvedPath),
+                      sourceRootDir: nextRoot,
+                    );
+                  }
+                }
+              });
+            }
+          } catch (e) {
+            _logService.warn('TEXTFIX', '資料夾更名略過（$oldDir）：$e');
+          }
+        }
+      }
+
       if (finished.status == SessionStatus.completed) {
+        await SessionService.cleanupTempFilesForSession(finished);
+        await _sessionService.clear();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRunning = false);
+        _updateTrayStatus();
+      }
+    }
+  }
+
+  /// 啟動 Phase 2 工具 4：影片批次抽音訊轉 MP3。
+  Future<void> _startExtractAudio() async {
+    if (_isRunning || _extractItems.isEmpty) return;
+    if (!_extractSaveBesideSource &&
+        (_extractOutputDir == null || _extractOutputDir!.isEmpty)) {
+      return;
+    }
+
+    final now = DateTime.now();
+    final applyTextFix = widget.settings.applyTextFixInTools;
+    final convertS2T = widget.settings.autoConvertS2T;
+
+    final taskItems = _extractItems.map((item) {
+      final rawOutName = '${item.baseNameWithoutExtension}.mp3';
+      final targetName = applyTextFix
+          ? TextEncodingFixer.analyzeText(
+              rawOutName,
+              convertS2T: convertS2T,
+            ).fixed
+          : rawOutName;
+      final outPath = _extractSaveBesideSource
+          ? p.join(p.dirname(item.path), targetName)
+          : PathUtils.buildPreservedOutputPath(
+              sourcePath: item.path,
+              outputDir: _extractOutputDir!,
+              targetFileName: targetName,
+              sourceRootDir: item.sourceRootDir,
+              preserveStructure: _preserveFolderStructure,
+              includeRootFolderName: true,
+              transformFolderSegment: _folderSegmentFixer,
+            );
+      return TaskItem(
+        id: item.id,
+        sourcePath: item.path,
+        outputPath: outPath,
+        tempPath: PathUtils.buildTempMp3Path(outPath),
+        durationMs: item.durationMs,
+        status: TaskStatus.pending,
+      );
+    }).toList();
+
+    final session = TaskSession(
+      id: 'extract_${now.millisecondsSinceEpoch}',
+      toolType: ToolType.extractAudio,
+      status: SessionStatus.running,
+      createdAt: now,
+      updatedAt: now,
+      items: taskItems,
+      options: <String, dynamic>{
+        'bitrateKbps': _extractBitrateKbps,
+        'saveBesideSource': _extractSaveBesideSource,
+        'outputDir': _extractOutputDir,
+        'preserveFolderStructure': _preserveFolderStructure,
+        'fixEncodingAndTags': applyTextFix,
+        'autoConvertS2T': convertS2T,
+        'fixFolderNames': widget.settings.fixFolderNames,
+      },
+    );
+
+    setState(() {
+      _isRunning = true;
+      _activeSession = session;
+      _statusSummary = '影片抽音訊執行中（$_extractBitrateKbps kbps）...';
+      for (final item in session.items) {
+        _extractStatuses[item.id] = item.status;
+      }
+    });
+    _updateTrayStatus();
+
+    try {
+      final finished = await _taskEngine.runSession(
+        session: session,
+        onSessionUpdated: (updated) {
+          if (!mounted) return;
+          setState(() {
+            _activeSession = updated;
+            for (final item in updated.items) {
+              _extractStatuses[item.id] = item.status;
+            }
+            _statusSummary = _formatSessionSummary('影片抽音訊', updated);
+          });
+          _updateTrayStatus();
+        },
+        executor: (item, isCancelled, registerProcess) async {
+          Map<String, String>? overrideTags;
+          if (applyTextFix) {
+            final srcItem = _extractItems
+                .where((e) => e.id == item.id)
+                .firstOrNull;
+            final tags =
+                srcItem?.tags ??
+                (await _ffprobeService.probeAudioInfo(item.sourcePath)).tags;
+            final fixes = _computeTagFixes(tags, convertS2T: convertS2T);
+            if (fixes.isNotEmpty) overrideTags = fixes;
+          }
+
+          await _ffmpegService.extractAudioFile(
+            inputPath: item.sourcePath,
+            outputMp3Path: item.outputPath,
+            bitrateKbps: _extractBitrateKbps,
+            overrideTags: overrideTags,
+            isCancelled: isCancelled,
+            onProcessStarted: registerProcess,
+          );
+        },
+      );
+
+      if (finished.status == SessionStatus.completed) {
+        await SessionService.cleanupTempFilesForSession(finished);
+        await _sessionService.clear();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRunning = false);
+        _updateTrayStatus();
+      }
+    }
+  }
+
+  /// 啟動 Phase 2 工具 5：簡易降噪與人聲增強。
+  Future<void> _startDenoise() async {
+    if (_isRunning || _denoiseItems.isEmpty) return;
+    if (!_denoiseOverwriteOriginal &&
+        (_denoiseOutputDir == null || _denoiseOutputDir!.isEmpty)) {
+      return;
+    }
+
+    final now = DateTime.now();
+    final applyTextFix = widget.settings.applyTextFixInTools;
+    final convertS2T = widget.settings.autoConvertS2T;
+
+    final taskItems = _denoiseItems.map((item) {
+      final targetName = applyTextFix
+          ? TextEncodingFixer.analyzeText(
+              item.fileName,
+              convertS2T: convertS2T,
+            ).fixed
+          : item.fileName;
+      final outPath = _denoiseOverwriteOriginal
+          ? item.path
+          : PathUtils.buildPreservedOutputPath(
+              sourcePath: item.path,
+              outputDir: _denoiseOutputDir!,
+              targetFileName: targetName,
+              sourceRootDir: item.sourceRootDir,
+              preserveStructure: _preserveFolderStructure,
+              includeRootFolderName: true,
+              transformFolderSegment: _folderSegmentFixer,
+            );
+      return TaskItem(
+        id: item.id,
+        sourcePath: item.path,
+        outputPath: outPath,
+        tempPath: _denoiseOverwriteOriginal
+            ? PathUtils.buildTempMp3Path(outPath)
+            : null,
+        durationMs: item.durationMs,
+        status: TaskStatus.pending,
+      );
+    }).toList();
+
+    final session = TaskSession(
+      id: 'denoise_${now.millisecondsSinceEpoch}',
+      toolType: ToolType.denoise,
+      status: SessionStatus.running,
+      createdAt: now,
+      updatedAt: now,
+      items: taskItems,
+      options: <String, dynamic>{
+        'preset': _denoisePreset.name,
+        'overwriteOriginal': _denoiseOverwriteOriginal,
+        'outputDir': _denoiseOutputDir,
+        'preserveFolderStructure': _preserveFolderStructure,
+        'fixEncodingAndTags': applyTextFix,
+        'autoConvertS2T': convertS2T,
+        'fixFolderNames': widget.settings.fixFolderNames,
+      },
+    );
+
+    setState(() {
+      _isRunning = true;
+      _activeSession = session;
+      _statusSummary = '簡易降噪執行中（${_denoisePreset.label}）...';
+      for (final item in session.items) {
+        _denoiseStatuses[item.id] = item.status;
+      }
+    });
+    _updateTrayStatus();
+
+    try {
+      final finished = await _taskEngine.runSession(
+        session: session,
+        onSessionUpdated: (updated) {
+          if (!mounted) return;
+          setState(() {
+            _activeSession = updated;
+            for (final item in updated.items) {
+              _denoiseStatuses[item.id] = item.status;
+            }
+            _statusSummary = _formatSessionSummary('簡易降噪', updated);
+          });
+          _updateTrayStatus();
+        },
+        executor: (item, isCancelled, registerProcess) async {
+          Map<String, String>? overrideTags;
+          if (applyTextFix) {
+            final srcItem = _denoiseItems
+                .where((e) => e.id == item.id)
+                .firstOrNull;
+            final tags =
+                srcItem?.tags ??
+                (await _ffprobeService.probeAudioInfo(item.sourcePath)).tags;
+            final fixes = _computeTagFixes(tags, convertS2T: convertS2T);
+            if (fixes.isNotEmpty) overrideTags = fixes;
+          }
+
+          await _ffmpegService.denoiseFile(
+            inputPath: item.sourcePath,
+            outputPath: item.outputPath,
+            preset: _denoisePreset,
+            overrideTags: overrideTags,
+            isCancelled: isCancelled,
+            onProcessStarted: registerProcess,
+          );
+
+          if (applyTextFix && _denoiseOverwriteOriginal && !isCancelled()) {
+            final fixedName = TextEncodingFixer.analyzeText(
+              p.basename(item.outputPath),
+              convertS2T: convertS2T,
+            ).fixed;
+            if (fixedName != p.basename(item.outputPath)) {
+              final renamedPath = await PathUtils.safeRenameFile(
+                sourcePath: item.outputPath,
+                newFileName: fixedName,
+              );
+              if (mounted) {
+                final idx = _denoiseItems.indexWhere((e) => e.id == item.id);
+                if (idx != -1) {
+                  setState(() {
+                    _denoiseItems[idx] = _denoiseItems[idx].copyWith(
+                      path: renamedPath,
+                      fileName: p.basename(renamedPath),
+                    );
+                  });
+                }
+              }
+            }
+          }
+        },
+      );
+
+      if (finished.status == SessionStatus.completed) {
+        await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
     } finally {
@@ -1130,6 +1536,7 @@ class _MainShellState extends State<MainShell> {
                               items: _mergeItems,
                               sortMode: _mergeSortMode,
                               normalizeBeforeMerge: _normalizeBeforeMerge,
+                              gapSeconds: _mergeGapSeconds,
                               encodingStatusLabel:
                                   widget.settings.encodingStatusLabel,
                               isRunning: _isRunning,
@@ -1155,6 +1562,8 @@ class _MainShellState extends State<MainShell> {
                               },
                               onNormalizeBeforeMergeChanged: (value) =>
                                   setState(() => _normalizeBeforeMerge = value),
+                              onGapSecondsChanged: (value) =>
+                                  setState(() => _mergeGapSeconds = value),
                               onOpenSettings: () =>
                                   _navigateToPage(_AppPage.settings),
                               onStart: _startMerge,
@@ -1163,6 +1572,7 @@ class _MainShellState extends State<MainShell> {
                               items: _textFixItems,
                               itemStatuses: _textFixStatuses,
                               convertS2T: _textFixConvertS2T,
+                              fixFolderNames: _textFixFolderNames,
                               isRunning: _isRunning,
                               onFilesDropped: (paths) =>
                                   _ingestPaths(paths, ToolType.textFix),
@@ -1179,7 +1589,85 @@ class _MainShellState extends State<MainShell> {
                               onItemTap: _openMp3Info,
                               onConvertS2TChanged: (value) =>
                                   setState(() => _textFixConvertS2T = value),
+                              onFixFolderNamesChanged: (value) =>
+                                  setState(() => _textFixFolderNames = value),
                               onStart: _startTextFix,
+                            ),
+                            ExtractAudioView(
+                              items: _extractItems,
+                              itemStatuses: _extractStatuses,
+                              bitrateKbps: _extractBitrateKbps,
+                              saveBesideSource: _extractSaveBesideSource,
+                              outputDir: _extractOutputDir,
+                              preserveFolderStructure: _preserveFolderStructure,
+                              encodingStatusLabel:
+                                  widget.settings.encodingStatusLabel,
+                              isRunning: _isRunning,
+                              onFilesDropped: (paths) =>
+                                  _ingestPaths(paths, ToolType.extractAudio),
+                              onPickFiles: () =>
+                                  _pickFiles(ToolType.extractAudio),
+                              onPickFolder: () =>
+                                  _pickFolder(ToolType.extractAudio),
+                              onClearAll: () =>
+                                  _clearToolList(ToolType.extractAudio),
+                              onRemoveItem: (id) {
+                                setState(() {
+                                  _extractItems.removeWhere((e) => e.id == id);
+                                  _extractStatuses.remove(id);
+                                });
+                              },
+                              onItemTap: _openMp3Info,
+                              onBitrateChanged: (value) =>
+                                  setState(() => _extractBitrateKbps = value),
+                              onSaveBesideSourceChanged: (value) => setState(
+                                () => _extractSaveBesideSource = value,
+                              ),
+                              onPreserveFolderStructureChanged: (value) =>
+                                  setState(
+                                    () => _preserveFolderStructure = value,
+                                  ),
+                              onOpenSettings: () =>
+                                  _navigateToPage(_AppPage.settings),
+                              onPickOutputDir: _pickExtractOutputDir,
+                              onStart: _startExtractAudio,
+                            ),
+                            DenoiseView(
+                              items: _denoiseItems,
+                              itemStatuses: _denoiseStatuses,
+                              preset: _denoisePreset,
+                              overwriteOriginal: _denoiseOverwriteOriginal,
+                              outputDir: _denoiseOutputDir,
+                              preserveFolderStructure: _preserveFolderStructure,
+                              encodingStatusLabel:
+                                  widget.settings.encodingStatusLabel,
+                              isRunning: _isRunning,
+                              onFilesDropped: (paths) =>
+                                  _ingestPaths(paths, ToolType.denoise),
+                              onPickFiles: () => _pickFiles(ToolType.denoise),
+                              onPickFolder: () => _pickFolder(ToolType.denoise),
+                              onClearAll: () =>
+                                  _clearToolList(ToolType.denoise),
+                              onRemoveItem: (id) {
+                                setState(() {
+                                  _denoiseItems.removeWhere((e) => e.id == id);
+                                  _denoiseStatuses.remove(id);
+                                });
+                              },
+                              onItemTap: _openMp3Info,
+                              onPresetChanged: (value) =>
+                                  setState(() => _denoisePreset = value),
+                              onOverwriteChanged: (value) => setState(
+                                () => _denoiseOverwriteOriginal = value,
+                              ),
+                              onPreserveFolderStructureChanged: (value) =>
+                                  setState(
+                                    () => _preserveFolderStructure = value,
+                                  ),
+                              onOpenSettings: () =>
+                                  _navigateToPage(_AppPage.settings),
+                              onPickOutputDir: _pickDenoiseOutputDir,
+                              onStart: _startDenoise,
                             ),
                             SettingsView(
                               settings: widget.settings,
@@ -1359,17 +1847,15 @@ class _MainShellState extends State<MainShell> {
             palette: palette,
             icon: LucideIcons.clapperboard,
             label: '影片抽音訊',
-            selected: false,
-            disabled: true,
-            badgeText: '預留',
+            selected: _activePage == _AppPage.extractAudio,
+            onTap: () => _navigateToPage(_AppPage.extractAudio),
           ),
           _buildNavItem(
             palette: palette,
             icon: LucideIcons.sparkles,
             label: '簡易降噪',
-            selected: false,
-            disabled: true,
-            badgeText: '預留',
+            selected: _activePage == _AppPage.denoise,
+            onTap: () => _navigateToPage(_AppPage.denoise),
           ),
           const Spacer(),
           _buildNavItem(

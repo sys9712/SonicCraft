@@ -1,5 +1,6 @@
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../app/theme.dart';
@@ -7,25 +8,31 @@ import '../../core/models/audio_file_item.dart';
 import '../../core/models/task_session.dart';
 import '../../core/utils/text_encoding_fixer.dart';
 
-/// 單一檔案的編碼與繁簡偵測分析摘要。
+/// 單一檔案的編碼與繁簡偵測分析摘要（含所屬資料夾名稱）。
 class ItemTextFixPreview {
   const ItemTextFixPreview({
     required this.item,
     required this.fileNameResult,
     required this.changedTags,
+    required this.folderChanges,
     required this.detectedIssues,
   });
 
   final AudioFileItem item;
   final TextFixResult fileNameResult;
   final Map<String, TextFixResult> changedTags;
+  final Map<String, TextFixResult> folderChanges;
   final List<String> detectedIssues;
 
-  bool get needsFix => fileNameResult.changed || changedTags.isNotEmpty;
+  bool get needsFix =>
+      fileNameResult.changed ||
+      changedTags.isNotEmpty ||
+      folderChanges.isNotEmpty;
 
   static ItemTextFixPreview analyze(
     AudioFileItem item, {
     required bool convertS2T,
+    bool fixFolderNames = false,
   }) {
     final fileNameResult = TextEncodingFixer.analyzeText(
       item.fileName,
@@ -52,22 +59,45 @@ class ItemTextFixPreview {
       }
     }
 
+    final folderChanges = <String, TextFixResult>{};
+    final rootDir = item.sourceRootDir;
+    if (fixFolderNames && rootDir != null && rootDir.trim().isNotEmpty) {
+      final normalizedRoot = p.normalize(rootDir);
+      var currentDir = p.normalize(p.dirname(item.path));
+      while (currentDir == normalizedRoot ||
+          p.isWithin(normalizedRoot, currentDir)) {
+        final name = p.basename(currentDir);
+        final res = TextEncodingFixer.analyzeText(name, convertS2T: convertS2T);
+        if (res.encodingRepaired) issues.add('資料夾:${res.detectedEncoding}');
+        if (res.hasSimplified) issues.add('資料夾:簡體');
+        if (res.changed) {
+          folderChanges[currentDir] = res;
+        }
+        if (currentDir == normalizedRoot) break;
+        final parent = p.dirname(currentDir);
+        if (parent == currentDir) break;
+        currentDir = parent;
+      }
+    }
+
     return ItemTextFixPreview(
       item: item,
       fileNameResult: fileNameResult,
       changedTags: changedTags,
+      folderChanges: folderChanges,
       detectedIssues: issues.toList(),
     );
   }
 }
 
-/// 獨立工具 3：編碼與繁簡修正（自動掃描目錄，非 UTF-8 轉 UTF-8，可選簡體轉繁體）。
+/// 獨立工具 3：編碼與繁簡修正（自動掃描目錄，非 UTF-8 轉 UTF-8，可選簡體轉繁體與資料夾名稱修正）。
 class TextFixView extends StatefulWidget {
   const TextFixView({
     super.key,
     required this.items,
     required this.itemStatuses,
     required this.convertS2T,
+    required this.fixFolderNames,
     required this.isRunning,
     required this.onFilesDropped,
     required this.onPickFiles,
@@ -76,12 +106,14 @@ class TextFixView extends StatefulWidget {
     required this.onRemoveItem,
     required this.onItemTap,
     required this.onConvertS2TChanged,
+    required this.onFixFolderNamesChanged,
     required this.onStart,
   });
 
   final List<AudioFileItem> items;
   final Map<String, TaskStatus> itemStatuses;
   final bool convertS2T;
+  final bool fixFolderNames;
   final bool isRunning;
 
   final ValueChanged<List<String>> onFilesDropped;
@@ -91,6 +123,7 @@ class TextFixView extends StatefulWidget {
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
   final ValueChanged<bool> onConvertS2TChanged;
+  final ValueChanged<bool> onFixFolderNamesChanged;
   final VoidCallback onStart;
 
   @override
@@ -105,8 +138,11 @@ class _TextFixViewState extends State<TextFixView> {
     final palette = StudioThemeScope.of(context);
     final previews = widget.items
         .map(
-          (item) =>
-              ItemTextFixPreview.analyze(item, convertS2T: widget.convertS2T),
+          (item) => ItemTextFixPreview.analyze(
+            item,
+            convertS2T: widget.convertS2T,
+            fixFolderNames: widget.fixFolderNames,
+          ),
         )
         .toList();
     final needFixCount = previews.where((p) => p.needsFix).length;
@@ -243,7 +279,25 @@ class _TextFixViewState extends State<TextFixView> {
                 enabled: !widget.isRunning,
                 onChanged: widget.onConvertS2TChanged,
                 label: Text(
-                  '簡體自動轉為繁體（非 UTF-8 亂碼固定自動轉為 UTF-8）',
+                  '簡體自動轉繁體',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontFamily: StudioTypography.defaultFontFamily,
+                    fontSize: 12,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              ShadCheckbox(
+                value: widget.fixFolderNames,
+                enabled: !widget.isRunning,
+                onChanged: widget.onFixFolderNamesChanged,
+                label: Text(
+                  '同時修正資料夾名稱（中／日亂碼與簡轉繁）',
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     fontFamily: StudioTypography.defaultFontFamily,
                     fontSize: 12,
@@ -354,6 +408,8 @@ class _TextFixViewState extends State<TextFixView> {
                         '檔名 → ${preview.fileNameResult.fixed}',
                       if (preview.changedTags.isNotEmpty)
                         '${preview.changedTags.length} 個標籤將更新',
+                      if (preview.folderChanges.isNotEmpty)
+                        '${preview.folderChanges.length} 層資料夾將修正',
                     ].join(' · ');
 
               return GestureDetector(

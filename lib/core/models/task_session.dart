@@ -2,18 +2,24 @@
 enum ToolType {
   normalize,
   merge,
-  textFix;
+  textFix,
+  extractAudio,
+  denoise;
 
   String get logTag => switch (this) {
     ToolType.normalize => 'NORMALIZE',
     ToolType.merge => 'MERGE',
     ToolType.textFix => 'TEXTFIX',
+    ToolType.extractAudio => 'EXTRACT',
+    ToolType.denoise => 'DENOISE',
   };
 
   String get displayName => switch (this) {
     ToolType.normalize => '音量平均化',
     ToolType.merge => 'MP3 合併與時間軸',
     ToolType.textFix => '編碼與繁簡修正',
+    ToolType.extractAudio => '影片抽音訊',
+    ToolType.denoise => '簡易降噪與人聲增強',
   };
 }
 

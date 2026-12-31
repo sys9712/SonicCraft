@@ -14,6 +14,7 @@ class AppSettings {
     this.customFfmpegDir,
     this.autoConvertS2T = false,
     this.applyTextFixInTools = false,
+    this.fixFolderNames = false,
     this.preserveFolderStructure = true,
     this.minimizeToTrayOnClose = false,
   });
@@ -29,8 +30,11 @@ class AppSettings {
   /// 偵測到簡體中文時，是否自動轉換為繁體中文（非 UTF-8 亂碼一律自動修復為 UTF-8）。
   final bool autoConvertS2T;
 
-  /// 執行「音量平均化／MP3 合併」時是否同步套用編碼修復與繁簡設定。
+  /// 執行音訊批次工具時是否同步套用編碼修復與繁簡設定。
   final bool applyTextFixInTools;
+
+  /// 資料夾名稱若為亂碼（中／日文）或簡體中文時，是否一併修復／轉換。
+  final bool fixFolderNames;
 
   /// 另存至指定目錄時，是否保留原始資料夾結構（預設 `true`）。
   final bool preserveFolderStructure;
@@ -42,8 +46,14 @@ class AppSettings {
 
   /// 供主頁唯讀顯示的目前編碼設定摘要。
   String get encodingStatusLabel {
-    if (!applyTextFixInTools) return '編碼修正：未啟用（至設定調整）';
-    return autoConvertS2T ? '編碼修正：亂碼修復＋簡轉繁' : '編碼修正：僅修復亂碼';
+    if (!applyTextFixInTools && !fixFolderNames) {
+      return '編碼修正：未啟用（至設定調整）';
+    }
+    final parts = <String>[
+      if (applyTextFixInTools) (autoConvertS2T ? '亂碼修復＋簡轉繁' : '僅修復亂碼'),
+      if (fixFolderNames) '含資料夾名稱',
+    ];
+    return '編碼修正：${parts.join('・')}';
   }
 
   AppSettings copyWith({
@@ -53,6 +63,7 @@ class AppSettings {
     bool clearCustomFfmpegDir = false,
     bool? autoConvertS2T,
     bool? applyTextFixInTools,
+    bool? fixFolderNames,
     bool? preserveFolderStructure,
     bool? minimizeToTrayOnClose,
   }) {
@@ -64,6 +75,7 @@ class AppSettings {
           : (customFfmpegDir ?? this.customFfmpegDir),
       autoConvertS2T: autoConvertS2T ?? this.autoConvertS2T,
       applyTextFixInTools: applyTextFixInTools ?? this.applyTextFixInTools,
+      fixFolderNames: fixFolderNames ?? this.fixFolderNames,
       preserveFolderStructure:
           preserveFolderStructure ?? this.preserveFolderStructure,
       minimizeToTrayOnClose:
@@ -78,6 +90,7 @@ class AppSettings {
       'customFfmpegDir': customFfmpegDir,
       'autoConvertS2T': autoConvertS2T,
       'applyTextFixInTools': applyTextFixInTools,
+      'fixFolderNames': fixFolderNames,
       'preserveFolderStructure': preserveFolderStructure,
       'minimizeToTrayOnClose': minimizeToTrayOnClose,
     };
@@ -93,6 +106,7 @@ class AppSettings {
       customFfmpegDir: json['customFfmpegDir'] as String?,
       autoConvertS2T: json['autoConvertS2T'] as bool? ?? false,
       applyTextFixInTools: json['applyTextFixInTools'] as bool? ?? false,
+      fixFolderNames: json['fixFolderNames'] as bool? ?? false,
       preserveFolderStructure: json['preserveFolderStructure'] as bool? ?? true,
       minimizeToTrayOnClose: json['minimizeToTrayOnClose'] as bool? ?? false,
     );

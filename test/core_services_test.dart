@@ -443,5 +443,146 @@ ffmpeg:
         await tempDir.delete(recursive: true);
       }
     });
+
+    test(
+      'cleans leftover .tmp.mp3 and .bak safely after resumed task completes',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('sc_cleanup_');
+        try {
+          final target = File(p.join(tempDir.path, 'track.mp3'));
+          final tmpFile = File(PathUtils.buildTempMp3Path(target.path));
+          final bakFile = File('${target.path}.bak');
+          await target.writeAsBytes(const <int>[1, 2, 3, 4]);
+          await tmpFile.writeAsBytes(const <int>[9, 9]);
+          await bakFile.writeAsBytes(const <int>[5, 6]);
+
+          final missingTarget = p.join(tempDir.path, 'missing.mp3');
+          final orphanBak = File('$missingTarget.bak');
+          await orphanBak.writeAsBytes(const <int>[7, 8]);
+
+          final sessionService = SessionService(baseDirectory: tempDir);
+          final engine = TaskEngine(
+            sessionService: sessionService,
+            logService: LogService(),
+            maxConcurrent: 1,
+          );
+          final now = DateTime.now();
+          final session = TaskSession(
+            id: 'resume_ok',
+            toolType: ToolType.normalize,
+            status: SessionStatus.running,
+            createdAt: now,
+            updatedAt: now,
+            items: <TaskItem>[
+              TaskItem(
+                id: 'ok_1',
+                sourcePath: target.path,
+                outputPath: target.path,
+                tempPath: tmpFile.path,
+              ),
+              TaskItem(
+                id: 'ok_2',
+                sourcePath: missingTarget,
+                outputPath: missingTarget,
+              ),
+            ],
+          );
+
+          final result = await engine.runSession(
+            session: session,
+            executor: (item, isCancelled, registerProcess) async {},
+          );
+
+          expect(result.status, SessionStatus.completed);
+          expect(await tmpFile.exists(), isFalse);
+          expect(await bakFile.exists(), isFalse);
+          // 目標檔不存在時，絕不可誤刪唯一備份檔。
+          expect(await orphanBak.exists(), isTrue);
+        } finally {
+          await tempDir.delete(recursive: true);
+        }
+      },
+    );
+  });
+
+  group('Folder-name fixing & Phase 2 helpers', () {
+    test(
+      'transforms root and nested folder segments and persists fixFolderNames',
+      () async {
+        final out = PathUtils.buildPreservedOutputPath(
+          sourcePath: '/music/音乐合集/专辑一/01.mp3',
+          outputDir: '/out',
+          targetFileName: '01.mp3',
+          sourceRootDir: '/music/音乐合集',
+          preserveStructure: true,
+          transformFolderSegment: (seg) =>
+              TextEncodingFixer.analyzeText(seg, convertS2T: true).fixed,
+        );
+        expect(out, p.join('/out', '音樂合集', '專輯一', '01.mp3'));
+
+        final tempDir = await Directory.systemTemp.createTemp('sc_folder_');
+        try {
+          final service = SettingsService(baseDirectory: tempDir);
+          await service.save(
+            const AppSettings(fixFolderNames: true, autoConvertS2T: true),
+          );
+          final loaded = await service.load();
+          expect(loaded.fixFolderNames, isTrue);
+          expect(loaded.encodingStatusLabel, contains('含資料夾名稱'));
+
+          final dirA = Directory(p.join(tempDir.path, 'orig'));
+          final dirB = Directory(p.join(tempDir.path, 'target'));
+          await dirA.create();
+          await dirB.create();
+          final renamed = await PathUtils.safeRenameDirectory(
+            sourceDirPath: dirA.path,
+            newDirName: 'target',
+          );
+          expect(p.basename(renamed), 'target (1)');
+        } finally {
+          await tempDir.delete(recursive: true);
+        }
+      },
+    );
+
+    test(
+      'builds chapter timeline with silence gaps and validates Phase 2 args',
+      () {
+        final timeline = FfmpegService.buildChapterTimeline(const [
+          (title: '01_A', durationMs: 10000),
+          (title: '02_B', durationMs: 5000),
+          (title: '03_C', durationMs: 4000),
+        ], gapMs: 2000);
+        // 總長 = 10s + 2s + 5s + 2s + 4s = 23s（最後一首後不加空白）
+        expect(timeline.totalDurationMs, 23000);
+        expect(timeline.lines, <String>[
+          '00:00:00 01_A',
+          '00:00:12 02_B',
+          '00:00:19 03_C',
+        ]);
+
+        expect(PathUtils.isVideoFile('/v/movie.mp4'), isTrue);
+        expect(PathUtils.isVideoFile('/v/clip.MKV'), isTrue);
+        expect(PathUtils.isVideoFile('/v/song.mp3'), isFalse);
+
+        final extractArgs = FfmpegService.buildExtractAudioArgs(
+          inputPath: '/v/movie.mp4',
+          outputPath: '/out/movie.tmp.mp3',
+          bitrateKbps: 256,
+        );
+        expect(extractArgs, contains('-vn'));
+        expect(extractArgs, containsAllInOrder(<String>['-b:a', '256k']));
+
+        final silenceArgs = FfmpegService.buildSilenceArgs(
+          outputPath: '/tmp/silence.mp3',
+          durationMs: 1500,
+        );
+        expect(silenceArgs, contains('anullsrc=r=44100:cl=stereo'));
+        expect(silenceArgs, containsAllInOrder(<String>['-t', '1.500']));
+
+        expect(DenoisePreset.lightNoise.audioFilter, contains('afftdn'));
+        expect(DenoisePreset.vocalEnhance.audioFilter, contains('acompressor'));
+      },
+    );
   });
 }

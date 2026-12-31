@@ -156,10 +156,74 @@ class PathUtils {
     return targetPath;
   }
 
+  /// 安全重新命名資料夾（避免同層撞名覆蓋其他目錄）；若名稱未變更則直接回傳原路徑。
+  static Future<String> safeRenameDirectory({
+    required String sourceDirPath,
+    required String newDirName,
+  }) async {
+    final parentDir = p.dirname(sourceDirPath);
+    final sanitized = newDirName.trim();
+    if (sanitized.isEmpty ||
+        sanitized == '.' ||
+        sanitized == '..' ||
+        sanitized.contains('/') ||
+        sanitized.contains(r'\')) {
+      return sourceDirPath;
+    }
+
+    var targetPath = p.join(parentDir, sanitized);
+    if (targetPath == sourceDirPath) return sourceDirPath;
+
+    if (p.canonicalize(sourceDirPath).toLowerCase() ==
+        p.canonicalize(targetPath).toLowerCase()) {
+      final tempPath = p.join(
+        parentDir,
+        '.renamedir_${DateTime.now().microsecondsSinceEpoch}_${p.basename(sourceDirPath)}',
+      );
+      await Directory(sourceDirPath).rename(tempPath);
+      await Directory(tempPath).rename(targetPath);
+      return targetPath;
+    }
+
+    if (await FileSystemEntity.type(targetPath) !=
+        FileSystemEntityType.notFound) {
+      var counter = 1;
+      while (await FileSystemEntity.type(
+            p.join(parentDir, '$sanitized ($counter)'),
+          ) !=
+          FileSystemEntityType.notFound) {
+        counter++;
+      }
+      targetPath = p.join(parentDir, '$sanitized ($counter)');
+    }
+
+    await Directory(sourceDirPath).rename(targetPath);
+    return targetPath;
+  }
+
+  /// 支援影片抽音訊的常見副檔名（小寫，含前導點）。
+  static const Set<String> videoExtensions = <String>{
+    '.mp4',
+    '.mkv',
+    '.mov',
+    '.avi',
+    '.webm',
+    '.flv',
+    '.m4v',
+    '.wmv',
+  };
+
+  /// 判斷路徑是否為支援的影片檔案。
+  static bool isVideoFile(String filePath) {
+    final ext = p.extension(filePath).toLowerCase();
+    return videoExtensions.contains(ext);
+  }
+
   /// 計算另存至指定輸出目錄時的最終路徑（保留原始資料夾結構或扁平放置）。
   ///
   /// - [preserveStructure] 為 `false` 或 [sourceRootDir] 為 null 時，直接輸出為 `<outputDir>/<targetFileName>`。
   /// - [includeRootFolderName] 預設為 `true`，會從使用者選取／拖入的那一層資料夾開始保留結構。
+  /// - [transformFolderSegment] 若有提供，會逐層轉換根資料夾與子資料夾名稱（例如亂碼修復或簡轉繁）。
   static String buildPreservedOutputPath({
     required String sourcePath,
     required String outputDir,
@@ -167,6 +231,7 @@ class PathUtils {
     String? sourceRootDir,
     bool preserveStructure = true,
     bool includeRootFolderName = true,
+    String Function(String segment)? transformFolderSegment,
   }) {
     if (!preserveStructure ||
         sourceRootDir == null ||
@@ -174,27 +239,43 @@ class PathUtils {
       return p.join(outputDir, targetFileName);
     }
 
+    String fixSegment(String segment) {
+      if (transformFolderSegment == null) return segment;
+      final fixed = transformFolderSegment(segment).trim();
+      if (fixed.isEmpty ||
+          fixed == '.' ||
+          fixed == '..' ||
+          fixed.contains('/') ||
+          fixed.contains(r'\')) {
+        return segment;
+      }
+      return fixed;
+    }
+
     final relDir = p.dirname(p.relative(sourcePath, from: sourceRootDir));
     final safeRelDir = (relDir == '.' || relDir.startsWith('..')) ? '' : relDir;
 
     final segments = <String>[
       outputDir,
-      if (includeRootFolderName) p.basename(sourceRootDir),
-      if (safeRelDir.isNotEmpty) safeRelDir,
+      if (includeRootFolderName) fixSegment(p.basename(sourceRootDir)),
+      if (safeRelDir.isNotEmpty)
+        for (final part in p.split(safeRelDir))
+          if (part != '.' && part != '..') fixSegment(part),
       targetFileName,
     ];
     return p.joinAll(segments);
   }
 
-  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `(path, sourceRootDir)` 清單。
-  static Future<List<({String path, String? sourceRootDir})>> collectMp3Entries(
+  static Future<List<({String path, String? sourceRootDir})>>
+  _collectMediaEntries(
     Iterable<String> inputPaths,
+    bool Function(String filePath) matcher,
   ) async {
     final seen = <String>{};
     final result = <({String path, String? sourceRootDir})>[];
 
     void addIfValid(String filePath, String? rootDir) {
-      if (!isMp3File(filePath)) return;
+      if (!matcher(filePath)) return;
       final canonical = p.canonicalize(filePath);
       if (seen.add(canonical)) {
         result.add((
@@ -222,6 +303,19 @@ class PathUtils {
     }
 
     return result;
+  }
+
+  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `.mp3` `(path, sourceRootDir)` 清單。
+  static Future<List<({String path, String? sourceRootDir})>> collectMp3Entries(
+    Iterable<String> inputPaths,
+  ) {
+    return _collectMediaEntries(inputPaths, isMp3File);
+  }
+
+  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的影片 `(path, sourceRootDir)` 清單。
+  static Future<List<({String path, String? sourceRootDir})>>
+  collectVideoEntries(Iterable<String> inputPaths) {
+    return _collectMediaEntries(inputPaths, isVideoFile);
   }
 
   /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `.mp3` 檔案路徑清單。

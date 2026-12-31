@@ -395,7 +395,7 @@ class SettingsView extends StatelessWidget {
                               settings.copyWith(applyTextFixInTools: v),
                             ),
                             label: Text(
-                              '在「音量平均化／MP3 合併」執行時同步套用編碼與繁簡修正',
+                              '在「音量平均化／MP3 合併／影片抽音訊／簡易降噪」執行時同步套用編碼與繁簡修正',
                               style: TextStyle(
                                 fontFamily: StudioTypography.defaultFontFamily,
                                 fontSize: 12.5,
@@ -420,12 +420,27 @@ class SettingsView extends StatelessWidget {
                           ),
                           const SizedBox(height: 10),
                           ShadCheckbox(
+                            value: settings.fixFolderNames,
+                            onChanged: (v) => onSettingsChanged(
+                              settings.copyWith(fixFolderNames: v),
+                            ),
+                            label: Text(
+                              '資料夾名稱若為亂碼（中／日文）或簡體中文，一併修復／轉換（可選）',
+                              style: TextStyle(
+                                fontFamily: StudioTypography.defaultFontFamily,
+                                fontSize: 12.5,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ShadCheckbox(
                             value: settings.preserveFolderStructure,
                             onChanged: (v) => onSettingsChanged(
                               settings.copyWith(preserveFolderStructure: v),
                             ),
                             label: Text(
-                              '另存至指定目錄時，預設保留原始資料夾結構（不全部混在一起）',
+                              '另存至指定目錄時，預設保留原始資料夾結構（含所選根目錄）',
                               style: TextStyle(
                                 fontFamily: StudioTypography.defaultFontFamily,
                                 fontSize: 12.5,

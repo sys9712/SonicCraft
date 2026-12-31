@@ -26,6 +26,7 @@ class MergeView extends StatefulWidget {
     required this.items,
     required this.sortMode,
     required this.normalizeBeforeMerge,
+    required this.gapSeconds,
     required this.encodingStatusLabel,
     required this.isRunning,
     required this.onFilesDropped,
@@ -37,6 +38,7 @@ class MergeView extends StatefulWidget {
     required this.onReorder,
     required this.onSortModeChanged,
     required this.onNormalizeBeforeMergeChanged,
+    required this.onGapSecondsChanged,
     required this.onOpenSettings,
     required this.onStart,
   });
@@ -44,6 +46,7 @@ class MergeView extends StatefulWidget {
   final List<AudioFileItem> items;
   final MergeSortMode sortMode;
   final bool normalizeBeforeMerge;
+  final double gapSeconds;
   final String encodingStatusLabel;
   final bool isRunning;
 
@@ -56,6 +59,7 @@ class MergeView extends StatefulWidget {
   final void Function(int oldIndex, int newIndex) onReorder;
   final ValueChanged<MergeSortMode> onSortModeChanged;
   final ValueChanged<bool> onNormalizeBeforeMergeChanged;
+  final ValueChanged<double> onGapSecondsChanged;
   final VoidCallback onOpenSettings;
   final VoidCallback onStart;
 
@@ -66,22 +70,29 @@ class MergeView extends StatefulWidget {
 class _MergeViewState extends State<MergeView> {
   bool _isDragging = false;
 
+  static const List<double> _gapPresets = <double>[0, 0.5, 1, 2, 3, 5];
+
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
-    final totalDurationMs = widget.items.fold<int>(
-      0,
-      (sum, item) => sum + (item.durationMs ?? 0),
-    );
+    final gapMs = (widget.gapSeconds * 1000).round();
+    final totalDurationMs =
+        widget.items.fold<int>(0, (sum, item) => sum + (item.durationMs ?? 0)) +
+        (widget.items.length > 1 ? gapMs * (widget.items.length - 1) : 0);
     final offsets = <int>[];
     var runningOffsetMs = 0;
-    for (final item in widget.items) {
+    for (var i = 0; i < widget.items.length; i++) {
+      final item = widget.items[i];
       offsets.add(runningOffsetMs);
       runningOffsetMs += item.durationMs ?? 0;
+      if (gapMs > 0 && i < widget.items.length - 1) {
+        runningOffsetMs += gapMs;
+      }
     }
 
     final isLossless =
         !widget.normalizeBeforeMerge &&
+        gapMs == 0 &&
         FfmpegService.canUseLosslessConcat(widget.items);
     final canRun = !widget.isRunning && widget.items.length >= 2;
 
@@ -238,11 +249,57 @@ class _MergeViewState extends State<MergeView> {
                 enabled: !widget.isRunning,
                 onChanged: widget.onNormalizeBeforeMergeChanged,
                 label: Text(
-                  '合併前平均音量（-16.0 LUFS）',
+                  '合併前平均音量',
+                  maxLines: 1,
+                  softWrap: false,
                   style: StudioTypography.tabular(
                     fontSize: 12,
                     color: palette.textPrimary,
                   ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                '間隔空白',
+                style: TextStyle(
+                  fontFamily: StudioTypography.defaultFontFamily,
+                  fontSize: 12,
+                  color: palette.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 92,
+                child: ShadSelect<double>(
+                  enabled: !widget.isRunning,
+                  initialValue: widget.gapSeconds,
+                  onChanged: (value) {
+                    if (value != null) widget.onGapSecondsChanged(value);
+                  },
+                  selectedOptionBuilder: (context, value) => Text(
+                    value == 0
+                        ? '無'
+                        : '${value == value.roundToDouble() ? value.round() : value} 秒',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: StudioTypography.tabular(
+                      fontSize: 12,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  options: _gapPresets
+                      .map(
+                        (v) => ShadOption<double>(
+                          value: v,
+                          child: Text(
+                            v == 0
+                                ? '無間隔'
+                                : '${v == v.roundToDouble() ? v.round() : v} 秒',
+                            style: StudioTypography.tabular(fontSize: 12),
+                          ),
+                        ),
+                      )
+                      .toList(),
                 ),
               ),
               const SizedBox(width: 12),

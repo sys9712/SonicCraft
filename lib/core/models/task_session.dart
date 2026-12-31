@@ -4,7 +4,13 @@ enum ToolType {
   merge,
   textFix,
   extractAudio,
-  denoise;
+  denoise,
+  id3Edit,
+  healthCheck,
+  convertFormat,
+  trimSilence,
+  splitSilence,
+  editTrimFade;
 
   String get logTag => switch (this) {
     ToolType.normalize => 'NORMALIZE',
@@ -12,6 +18,12 @@ enum ToolType {
     ToolType.textFix => 'TEXTFIX',
     ToolType.extractAudio => 'EXTRACT',
     ToolType.denoise => 'DENOISE',
+    ToolType.id3Edit => 'ID3EDIT',
+    ToolType.healthCheck => 'HEALTH',
+    ToolType.convertFormat => 'CONVERT',
+    ToolType.trimSilence => 'TRIM',
+    ToolType.splitSilence => 'SPLIT',
+    ToolType.editTrimFade => 'EDIT',
   };
 
   String get displayName => switch (this) {
@@ -20,6 +32,12 @@ enum ToolType {
     ToolType.textFix => '編碼與繁簡修正',
     ToolType.extractAudio => '影片抽音訊',
     ToolType.denoise => '簡易降噪與人聲增強',
+    ToolType.id3Edit => 'ID3 標籤批次編輯',
+    ToolType.healthCheck => '檔案健檢與壞檔掃描',
+    ToolType.convertFormat => '音質規格批次轉換',
+    ToolType.trimSilence => '頭尾靜音自動裁切',
+    ToolType.splitSilence => '自動偵測靜音分割',
+    ToolType.editTrimFade => '剪輯／淡入淡出／變速',
   };
 }
 

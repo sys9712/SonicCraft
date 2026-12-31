@@ -10,6 +10,7 @@ import 'package:mp3_toolbox/core/models/app_settings.dart';
 import 'package:mp3_toolbox/core/models/audio_file_item.dart';
 import 'package:mp3_toolbox/core/models/task_session.dart';
 import 'package:mp3_toolbox/core/services/audio_preview_service.dart';
+import 'package:mp3_toolbox/core/services/audio_tools_service.dart';
 import 'package:mp3_toolbox/core/services/binary_locator.dart';
 import 'package:mp3_toolbox/core/services/ffmpeg_service.dart';
 import 'package:mp3_toolbox/core/services/log_service.dart';
@@ -729,6 +730,130 @@ ffmpeg:
       } finally {
         await tempDir.delete(recursive: true);
       }
+    });
+  });
+
+  group('Wave 2 & Wave 3 AudioToolsService helpers', () {
+    test('parses track/title from filename and builds ID3 cover args', () {
+      final p1 = AudioToolsService.parseTrackAndTitleFromFilename(
+        '01 - Opening Track.mp3',
+      );
+      expect(p1.trackNumber, 1);
+      expect(p1.title, 'Opening Track');
+
+      final p2 = AudioToolsService.parseTrackAndTitleFromFilename(
+        '02_主題分享.mp3',
+      );
+      expect(p2.trackNumber, 2);
+      expect(p2.title, '主題分享');
+
+      final p3 = AudioToolsService.parseTrackAndTitleFromFilename('無編號歌曲.mp3');
+      expect(p3.trackNumber, isNull);
+      expect(p3.title, '無編號歌曲');
+
+      final args = AudioToolsService.buildId3EditArgs(
+        inputPath: '/m/a.mp3',
+        outputPath: '/out/a.tmp.mp3',
+        tags: const {'artist': 'Sonic', 'album': 'Test'},
+        coverImagePath: '/img/cover.jpg',
+      );
+      expect(args, containsAllInOrder(<String>['-i', '/img/cover.jpg']));
+      expect(args, containsAllInOrder(<String>['-map', '1:v:0']));
+      expect(
+        args,
+        containsAllInOrder(<String>['-disposition:v:0', 'attached_pic']),
+      );
+      expect(args, containsAllInOrder(<String>['-metadata', 'artist=Sonic']));
+    });
+
+    test(
+      'builds convert, trim, silence split, and edit/speed args accurately',
+      () {
+        final conv = AudioToolsService.buildConvertFormatArgs(
+          inputPath: '/m/a.mp3',
+          outputPath: '/out/a.tmp.mp3',
+          bitrateKbps: 128,
+          sampleRateHz: 48000,
+          channels: 1,
+        );
+        expect(conv, containsAllInOrder(<String>['-ar', '48000']));
+        expect(conv, containsAllInOrder(<String>['-ac', '1']));
+        expect(conv, containsAllInOrder(<String>['-b:a', '128k']));
+
+        final trimFilter = AudioToolsService.buildTrimSilenceFilter(
+          thresholdDb: -40,
+          minDurationSec: 0.5,
+        );
+        expect(trimFilter, contains('start_threshold=-40.0dB'));
+        expect(trimFilter, contains('areverse'));
+
+        final segments = AudioToolsService.parseSilenceSegments(
+          stderr: '''
+[silencedetect @ 0x1] silence_start: 5.0
+[silencedetect @ 0x1] silence_end: 7.0 | silence_duration: 2.0
+[silencedetect @ 0x1] silence_start: 14.0
+[silencedetect @ 0x1] silence_end: 16.0 | silence_duration: 2.0
+''',
+          totalDurationMs: 22000,
+        );
+        expect(segments.length, 3);
+        expect((segments[0].startMs, segments[0].endMs), (0, 5000));
+        expect((segments[1].startMs, segments[1].endMs), (7000, 14000));
+        expect((segments[2].startMs, segments[2].endMs), (16000, 22000));
+
+        expect(AudioToolsService.parseTimeToSeconds('01:02:03'), 3723.0);
+        expect(AudioToolsService.parseTimeToSeconds('02:30'), 150.0);
+        expect(AudioToolsService.parseTimeToSeconds('12.5'), 12.5);
+        expect(AudioToolsService.buildAtempoFilter(1.5), 'atempo=1.500');
+        expect(
+          AudioToolsService.buildAtempoFilter(3.0),
+          'atempo=2.0,atempo=1.500',
+        );
+
+        final lossless = AudioToolsService.buildEditTrimFadeArgs(
+          inputPath: '/m/a.mp3',
+          outputPath: '/out/a.tmp.mp3',
+          startSec: 10,
+          endSec: 40,
+        );
+        expect(lossless, containsAllInOrder(<String>['-c:a', 'copy']));
+
+        final edited = AudioToolsService.buildEditTrimFadeArgs(
+          inputPath: '/m/a.mp3',
+          outputPath: '/out/a.tmp.mp3',
+          startSec: 0,
+          endSec: 20,
+          fadeInSec: 2,
+          fadeOutSec: 3,
+          speed: 1.25,
+        );
+        expect(edited, contains('-af'));
+        expect(edited.join(' '), contains('afade=t=in:st=0:d=2.00'));
+        expect(edited.join(' '), contains('afade=t=out:st=17.00:d=3.00'));
+        expect(edited.join(' '), contains('atempo=1.250'));
+      },
+    );
+
+    test('exports TXT and escaped CSV health check reports', () {
+      const results = <HealthCheckResult>[
+        HealthCheckResult(
+          filePath: '/m/ok.mp3',
+          isHealthy: true,
+          issues: <String>[],
+          durationMs: 12000,
+          sizeBytes: 2048,
+        ),
+        HealthCheckResult(
+          filePath: '/m/"bad",file.mp3',
+          isHealthy: false,
+          issues: <String>['解碼錯誤'],
+          sizeBytes: 0,
+        ),
+      ];
+      final txt = AudioToolsService.buildHealthReportTxt(results);
+      expect(txt, contains('正常：1｜異常：1'));
+      final csv = AudioToolsService.buildHealthReportCsv(results);
+      expect(csv, contains('"/m/""bad"",file.mp3"'));
     });
   });
 }

@@ -5,7 +5,7 @@
 ## 目前狀態
 - **專案名稱**：音律工坊 · SonicCraft（`https://github.com/sys9712/SonicCraft`）
 - **目前階段**：**Wave 1、Wave 2、Wave 3 與 4 項體驗微項全數已完成（共 11 項工具 + 設定頁）**
-- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**28/28 passed**）；macOS GitHub Actions（`macos-15-intel`）前版已通過（Run `#52785004299`）；Google Drive 文件與 Linux x64 Release 尚待重新同步／編譯。
+- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**28/28 passed**）；Linux x64 Release 已重新編譯並上傳覆蓋 Google Drive；macOS GitHub Actions（`macos-15-intel`）前版已通過（Run `#52785004299`）。
 
 ---
 
@@ -37,23 +37,22 @@
 - [x] **工具 11：剪輯／淡入淡出／變速不變調（`atempo`）**（`EditTrimFadeView`：支援 `HH:MM:SS`/`MM:SS`/秒數、淡入淡出、倍速 `0.5x`～`2.0x`；無濾鏡且 `1.0x` 自動採無損 `-c copy`）
 - [x] 共用 `AudioToolsService` 與 `AudioToolScaffold` / `OutputDestinationControls`，所有新工具預設一律「另存至指定目錄（保留含根目錄結構）」
 
-## 已完成：體驗微項（Polish）
+## 已完成：體驗微項（Polish）與雲端同步
 - [x] **清單列選取高亮 + `Delete`/`Backspace` 快捷鍵**：單擊選取列（`accentSoft` + 左側 `2.5px` `accent` 邊條）、雙擊或點 `RowInfoButton` 開啟完整資訊對話框；`Delete`/`Backspace` 移除選取項（自動避開 `EditableText` 輸入焦點、執行中與設定頁）
 - [x] **非空清單浮動拖曳提示條**：`DragHintOverlay`（`Stack` + `IgnorePointer` + `AnimatedOpacity`）於清單有檔案且拖曳進入時浮動顯示
 - [x] **Wave 2/3 工具參數持久化至 `settings.json`**：記憶 `id3Edit`、`convertFormat`（含 `clearLastConvertSampleRate`/`clearLastConvertChannels`）、`trimSilence`、`splitSilence`、`editTrimFade` 共 19 個欄位並補齊單元測試
 - [x] **全工具 `_resumeUnfinishedSession` 擴充**：`TaskSession.options` 儲存各工具執行參數；重啟偵測未完成任務時可切換至對應工具頁並還原清單／狀態／參數（`normalize` 自動續跑，其餘工具還原清單供確認後繼續，`merge` 安全切回頁面並提示重加完整清單）
+- [x] 同步更新 `README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/RULES.md`、`docs/DECISIONS.md`、`docs/ANTIGRAVITY_BUILD_SPEC.md`、`docs/TASKS.md`，並已將 5 份 `.md` 檔覆蓋回 Google Drive
+- [x] 重新在雲端編譯最新版 Linux x64 Release 並上傳覆蓋 Google Drive `SonicCraft-linux-x64.tar.gz`
 
 ---
 
-## 尚未完成（待優化／待驗證／待發布）
+## 尚未完成（待驗證／待打包）
 
-### 實機驗證、文件同步與發布
 - [ ] 使用真實 `ffmpeg` / `ffprobe` / `ffplay` 進行端對端實測（涵蓋全部 11 項工具、封面替換、靜音分段準確度、試聽回退與任務中止／續傳清暫存）
 - [ ] 桌面實機目視檢查 4 組可折疊側欄、色條／Hover 動畫、選取高亮／`Delete` 鍵、浮動拖曳提示條、15 主題 3×5 網格與系統匣互動
-- [ ] 同步更新 `README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/RULES.md`、`docs/DECISIONS.md`、`docs/ANTIGRAVITY_BUILD_SPEC.md` 並覆蓋回 Google Drive
-- [ ] 重新在雲端編譯最新版 Linux x64 Release 並上傳覆蓋 Google Drive `SonicCraft-linux-x64.tar.gz`
 - [ ] 隨各平台發布包打包靜態 `ffmpeg` / `ffprobe` / `ffplay`（含 macOS 執行權限與簽署）
 
 ## 交接備註
-- 提醒：Google Drive 原始資料夾中存在兩份同名 `TASKS.md`（新版持續更新，舊版 1.5 KB 保留未刪除）。
+- 提醒：Google Drive 原始資料夾中保留了原生 Google Doc `ANTIGRAVITY_BUILD_SPEC` 與舊版 1.5 KB `TASKS.md`（未覆蓋／刪除）。
 - 若之後要將內部 Dart package `mp3_toolbox` 改名為 `soniccraft`，請在具備 macOS / Xcode 的環境一併驗證 `.pbxproj`。

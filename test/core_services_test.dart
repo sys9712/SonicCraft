@@ -10,8 +10,10 @@ import 'package:mp3_toolbox/core/models/app_settings.dart';
 import 'package:mp3_toolbox/core/models/task_session.dart';
 import 'package:mp3_toolbox/core/services/binary_locator.dart';
 import 'package:mp3_toolbox/core/services/ffmpeg_service.dart';
+import 'package:mp3_toolbox/core/services/log_service.dart';
 import 'package:mp3_toolbox/core/services/session_service.dart';
 import 'package:mp3_toolbox/core/services/single_instance_service.dart';
+import 'package:mp3_toolbox/core/services/task_engine.dart';
 import 'package:mp3_toolbox/core/utils/natural_sort.dart';
 import 'package:mp3_toolbox/core/utils/path_utils.dart';
 import 'package:mp3_toolbox/core/utils/text_encoding_fixer.dart';
@@ -225,72 +227,83 @@ ffmpeg:
   });
 
   group('Settings & Themes', () {
-    test(
-      'provides 10 distinct themes and persists new AppSettings fields',
-      () async {
-        expect(kStudioThemes.length, 10);
-        expect(kStudioThemes.map((t) => t.id).toSet().length, 10);
+    test('provides 15 distinct themes (8 dark / 7 light) and persists new AppSettings fields', () async {
+      expect(kStudioThemes.length, 15);
+      expect(kStudioThemes.map((t) => t.id).toSet().length, 15);
+      expect(kStudioThemes.where((t) => !t.isLight).length, 8);
+      expect(kStudioThemes.where((t) => t.isLight).length, 7);
 
-        final tempDir = await Directory.systemTemp.createTemp('sc_settings_');
-        try {
-          final service = SettingsService(baseDirectory: tempDir);
-          const input = AppSettings(
-            themeId: 'nord_frost',
-            uiFontSize: 15.0,
-            customFfmpegDir: '/opt/ffmpeg/bin',
-            autoConvertS2T: true,
-            applyTextFixInTools: true,
-            preserveFolderStructure: false,
-            minimizeToTrayOnClose: true,
-          );
-          await service.save(input);
-          final loaded = await service.load();
-          expect(loaded.themeId, 'nord_frost');
-          expect(loaded.uiFontSize, 15.0);
-          expect(loaded.customFfmpegDir, '/opt/ffmpeg/bin');
-          expect(loaded.autoConvertS2T, isTrue);
-          expect(loaded.applyTextFixInTools, isTrue);
-          expect(loaded.preserveFolderStructure, isFalse);
-          expect(loaded.minimizeToTrayOnClose, isTrue);
-          expect(loaded.encodingStatusLabel, '編碼修正：亂碼修復＋簡轉繁');
-        } finally {
-          await tempDir.delete(recursive: true);
-        }
-      },
-    );
+      final tempDir = await Directory.systemTemp.createTemp('sc_settings_');
+      try {
+        final service = SettingsService(baseDirectory: tempDir);
+        const input = AppSettings(
+          themeId: 'nord_frost',
+          uiFontSize: 15.0,
+          customFfmpegDir: '/opt/ffmpeg/bin',
+          autoConvertS2T: true,
+          applyTextFixInTools: true,
+          preserveFolderStructure: false,
+          minimizeToTrayOnClose: true,
+        );
+        await service.save(input);
+        final loaded = await service.load();
+        expect(loaded.themeId, 'nord_frost');
+        expect(loaded.uiFontSize, 15.0);
+        expect(loaded.customFfmpegDir, '/opt/ffmpeg/bin');
+        expect(loaded.autoConvertS2T, isTrue);
+        expect(loaded.applyTextFixInTools, isTrue);
+        expect(loaded.preserveFolderStructure, isFalse);
+        expect(loaded.minimizeToTrayOnClose, isTrue);
+        expect(loaded.encodingStatusLabel, '編碼修正：亂碼修復＋簡轉繁');
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
   });
 
   group('PathUtils folder structure & safeRenameFile', () {
-    test('preserves nested folder structure for single and multi roots', () {
-      final single = PathUtils.buildPreservedOutputPath(
-        sourcePath: '/music/Podcasts/EP1/01.mp3',
-        outputDir: '/out',
-        targetFileName: '01.mp3',
-        sourceRootDir: '/music/Podcasts',
-        preserveStructure: true,
-        includeRootFolderName: false,
-      );
-      expect(single, p.join('/out', 'EP1', '01.mp3'));
+    test(
+      'preserves nested folder structure including root layer by default',
+      () {
+        final defaultRoot = PathUtils.buildPreservedOutputPath(
+          sourcePath: '/music/Podcasts/EP1/01.mp3',
+          outputDir: '/out',
+          targetFileName: '01.mp3',
+          sourceRootDir: '/music/Podcasts',
+          preserveStructure: true,
+        );
+        expect(defaultRoot, p.join('/out', 'Podcasts', 'EP1', '01.mp3'));
 
-      final multi = PathUtils.buildPreservedOutputPath(
-        sourcePath: '/music/FolderA/EP1/01.mp3',
-        outputDir: '/out',
-        targetFileName: '01.mp3',
-        sourceRootDir: '/music/FolderA',
-        preserveStructure: true,
-        includeRootFolderName: true,
-      );
-      expect(multi, p.join('/out', 'FolderA', 'EP1', '01.mp3'));
+        final withoutRoot = PathUtils.buildPreservedOutputPath(
+          sourcePath: '/music/Podcasts/EP1/01.mp3',
+          outputDir: '/out',
+          targetFileName: '01.mp3',
+          sourceRootDir: '/music/Podcasts',
+          preserveStructure: true,
+          includeRootFolderName: false,
+        );
+        expect(withoutRoot, p.join('/out', 'EP1', '01.mp3'));
 
-      final flat = PathUtils.buildPreservedOutputPath(
-        sourcePath: '/music/Podcasts/EP1/01.mp3',
-        outputDir: '/out',
-        targetFileName: '01.mp3',
-        sourceRootDir: '/music/Podcasts',
-        preserveStructure: false,
-      );
-      expect(flat, p.join('/out', '01.mp3'));
-    });
+        final multi = PathUtils.buildPreservedOutputPath(
+          sourcePath: '/music/FolderA/EP1/01.mp3',
+          outputDir: '/out',
+          targetFileName: '01.mp3',
+          sourceRootDir: '/music/FolderA',
+          preserveStructure: true,
+          includeRootFolderName: true,
+        );
+        expect(multi, p.join('/out', 'FolderA', 'EP1', '01.mp3'));
+
+        final flat = PathUtils.buildPreservedOutputPath(
+          sourcePath: '/music/Podcasts/EP1/01.mp3',
+          outputDir: '/out',
+          targetFileName: '01.mp3',
+          sourceRootDir: '/music/Podcasts',
+          preserveStructure: false,
+        );
+        expect(flat, p.join('/out', '01.mp3'));
+      },
+    );
 
     test('avoids overwriting existing file on rename collision', () async {
       final tempDir = await Directory.systemTemp.createTemp('sc_rename_');
@@ -376,6 +389,56 @@ ffmpeg:
         expect(recovered!.items.single.status, TaskStatus.pending);
         expect(await File(tmpAudioPath).exists(), isFalse);
         expect(await File(audioPath).exists(), isTrue);
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('TaskEngine cancellation', () {
+    test('marks active and remaining pending items as cancelled', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sc_engine_');
+      try {
+        final sessionService = SessionService(baseDirectory: tempDir);
+        final logService = LogService();
+        final engine = TaskEngine(
+          sessionService: sessionService,
+          logService: logService,
+          maxConcurrent: 1,
+        );
+        final now = DateTime.now();
+        final session = TaskSession(
+          id: 'cancel_test',
+          toolType: ToolType.normalize,
+          status: SessionStatus.running,
+          createdAt: now,
+          updatedAt: now,
+          items: <TaskItem>[
+            TaskItem(
+              id: 'item_1',
+              sourcePath: p.join(tempDir.path, '1.mp3'),
+              outputPath: p.join(tempDir.path, 'out_1.mp3'),
+            ),
+            TaskItem(
+              id: 'item_2',
+              sourcePath: p.join(tempDir.path, '2.mp3'),
+              outputPath: p.join(tempDir.path, 'out_2.mp3'),
+            ),
+          ],
+        );
+
+        final result = await engine.runSession(
+          session: session,
+          executor: (item, isCancelled, registerProcess) async {
+            engine.cancel();
+          },
+        );
+
+        expect(result.status, SessionStatus.cancelled);
+        expect(
+          result.items.every((item) => item.status == TaskStatus.cancelled),
+          isTrue,
+        );
       } finally {
         await tempDir.delete(recursive: true);
       }

@@ -82,7 +82,8 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
 
     final statusColor = widget.isRunning
         ? palette.accent
-        : (session?.failedCount ?? 0) > 0
+        : (session?.status == SessionStatus.cancelled ||
+              (session?.failedCount ?? 0) > 0)
         ? palette.warning
         : palette.success;
 
@@ -135,7 +136,9 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                         value: session.progress.clamp(0.0, 1.0),
                         minHeight: 5,
                         backgroundColor: palette.surfaceBg,
-                        color: palette.accent,
+                        color: session.status == SessionStatus.cancelled
+                            ? palette.warning
+                            : palette.accent,
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -149,7 +152,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                   ],
                   if (widget.isRunning) ...[
                     const SizedBox(width: 8),
-                    ShadButton.ghost(
+                    ShadButton.outline(
                       size: ShadButtonSize.sm,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -161,12 +164,12 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                         children: [
                           Icon(
                             LucideIcons.square,
-                            size: 12,
+                            size: 11,
                             color: palette.danger,
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '中止',
+                            '停止任務',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: palette.danger,

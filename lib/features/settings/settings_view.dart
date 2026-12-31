@@ -23,6 +23,8 @@ class SettingsView extends StatelessWidget {
     required this.onClearFfmpegDir,
     required this.onAutoInstallFfmpeg,
     required this.onUpgradeFfmpeg,
+    required this.backLabel,
+    required this.onBack,
   });
 
   final AppSettings settings;
@@ -32,6 +34,7 @@ class SettingsView extends StatelessWidget {
   final bool isCheckingUpdate;
   final bool isInstallingFfmpeg;
   final String? installMessage;
+  final String backLabel;
 
   final ValueChanged<AppSettings> onSettingsChanged;
   final VoidCallback onRecheckFfmpeg;
@@ -40,6 +43,7 @@ class SettingsView extends StatelessWidget {
   final VoidCallback onClearFfmpegDir;
   final VoidCallback onAutoInstallFfmpeg;
   final VoidCallback onUpgradeFfmpeg;
+  final VoidCallback onBack;
 
   static const List<double> _fontSizePresets = <double>[
     11.0,
@@ -54,10 +58,13 @@ class SettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
+    final busy = isCheckingEnv || isCheckingUpdate || isInstallingFfmpeg;
+    final installed = envStatus?.isReady ?? false;
+    final hasUpdate = updateStatus?.updateAvailable ?? false;
 
     return Column(
       children: [
-        // 頂部標題列（48px）
+        // 頂部標題列（48px，含返回主頁按鈕）
         Container(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -67,6 +74,13 @@ class SettingsView extends StatelessWidget {
           ),
           child: Row(
             children: [
+              ShadButton.outline(
+                size: ShadButtonSize.sm,
+                onPressed: onBack,
+                leading: const Icon(LucideIcons.arrowLeft, size: 13),
+                child: Text(backLabel),
+              ),
+              const SizedBox(width: 12),
               Icon(LucideIcons.settings, size: 16, color: palette.accent),
               const SizedBox(width: 8),
               Text(
@@ -132,6 +146,7 @@ class SettingsView extends StatelessWidget {
                                 const SizedBox(width: 8),
                                 ShadButton.ghost(
                                   size: ShadButtonSize.sm,
+                                  enabled: !busy,
                                   onPressed: onClearFfmpegDir,
                                   child: const Text('恢復自動偵測'),
                                 ),
@@ -139,13 +154,11 @@ class SettingsView extends StatelessWidget {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                          Row(
                             children: [
                               ShadButton.outline(
                                 size: ShadButtonSize.sm,
-                                enabled: !isCheckingEnv && !isInstallingFfmpeg,
+                                enabled: !busy,
                                 onPressed: onRecheckFfmpeg,
                                 leading: const Icon(
                                   LucideIcons.refreshCw,
@@ -153,24 +166,10 @@ class SettingsView extends StatelessWidget {
                                 ),
                                 child: Text(isCheckingEnv ? '偵測中...' : '重新偵測'),
                               ),
+                              const SizedBox(width: 8),
                               ShadButton.outline(
                                 size: ShadButtonSize.sm,
-                                enabled:
-                                    !isCheckingUpdate &&
-                                    !isInstallingFfmpeg &&
-                                    (envStatus?.isReady ?? false),
-                                onPressed: onCheckFfmpegUpdate,
-                                leading: const Icon(
-                                  LucideIcons.search,
-                                  size: 13,
-                                ),
-                                child: Text(
-                                  isCheckingUpdate ? '檢查中...' : '檢查更新',
-                                ),
-                              ),
-                              ShadButton.outline(
-                                size: ShadButtonSize.sm,
-                                enabled: !isInstallingFfmpeg,
+                                enabled: !busy,
                                 onPressed: onPickFfmpegDir,
                                 leading: const Icon(
                                   LucideIcons.folderOpen,
@@ -178,11 +177,11 @@ class SettingsView extends StatelessWidget {
                                 ),
                                 child: const Text('手動選取安裝目錄'),
                               ),
-                              if (updateStatus?.updateAvailable == true)
+                              const SizedBox(width: 8),
+                              if (installed && hasUpdate)
                                 ShadButton(
                                   size: ShadButtonSize.sm,
-                                  enabled:
-                                      !isInstallingFfmpeg && !isCheckingEnv,
+                                  enabled: !busy,
                                   onPressed: onUpgradeFfmpeg,
                                   leading: const Icon(
                                     LucideIcons.arrowUpCircle,
@@ -192,11 +191,21 @@ class SettingsView extends StatelessWidget {
                                     isInstallingFfmpeg ? '更新中...' : '更新 FFmpeg',
                                   ),
                                 )
+                              else if (installed)
+                                ShadButton.outline(
+                                  size: ShadButtonSize.sm,
+                                  enabled: false,
+                                  onPressed: null,
+                                  leading: const Icon(
+                                    LucideIcons.check,
+                                    size: 13,
+                                  ),
+                                  child: const Text('已安裝'),
+                                )
                               else
                                 ShadButton(
                                   size: ShadButtonSize.sm,
-                                  enabled:
-                                      !isInstallingFfmpeg && !isCheckingEnv,
+                                  enabled: !busy && envStatus != null,
                                   onPressed: onAutoInstallFfmpeg,
                                   leading: const Icon(
                                     LucideIcons.download,
@@ -208,6 +217,19 @@ class SettingsView extends StatelessWidget {
                                         : '自動安裝 FFmpeg',
                                   ),
                                 ),
+                              const Spacer(),
+                              ShadButton.outline(
+                                size: ShadButtonSize.sm,
+                                enabled: !busy && installed,
+                                onPressed: onCheckFfmpegUpdate,
+                                leading: const Icon(
+                                  LucideIcons.search,
+                                  size: 13,
+                                ),
+                                child: Text(
+                                  isCheckingUpdate ? '檢查中...' : '檢查更新',
+                                ),
+                              ),
                             ],
                           ),
                           if (updateStatus != null &&
@@ -241,74 +263,84 @@ class SettingsView extends StatelessWidget {
 
                     const SizedBox(height: 16),
 
-                    // 區塊 2：10 種主題切換
+                    // 區塊 2：15 種主題切換（8 暗 + 7 亮，固定 3 排 × 5 列）
                     _SectionCard(
                       palette: palette,
                       icon: LucideIcons.palette,
-                      title: '介面主題（10 種預設）',
+                      title: '介面主題（15 種預設：8 暗色 / 7 亮色）',
                       subtitle: '點擊即可即時套用並自動儲存設定。',
-                      child: Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        children: kStudioThemes.map((preset) {
-                          final selected = settings.themeId == preset.id;
-                          return GestureDetector(
-                            onTap: () => onSettingsChanged(
-                              settings.copyWith(themeId: preset.id),
-                            ),
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: Container(
-                                width: 152,
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: preset.surfaceBg,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: selected
-                                        ? preset.accent
-                                        : palette.borderStrong,
-                                    width: selected ? 1.8 : 1,
-                                  ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          const columns = 5;
+                          const spacing = 10.0;
+                          final itemWidth =
+                              (constraints.maxWidth - spacing * (columns - 1)) /
+                              columns;
+                          return Wrap(
+                            spacing: spacing,
+                            runSpacing: spacing,
+                            children: kStudioThemes.map((preset) {
+                              final selected = settings.themeId == preset.id;
+                              return GestureDetector(
+                                onTap: () => onSettingsChanged(
+                                  settings.copyWith(themeId: preset.id),
                                 ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        _SwatchDot(preset.workspaceBg),
-                                        const SizedBox(width: 4),
-                                        _SwatchDot(preset.chromeBg),
-                                        const SizedBox(width: 4),
-                                        _SwatchDot(preset.accent),
-                                        const Spacer(),
-                                        if (selected)
-                                          Icon(
-                                            LucideIcons.check,
-                                            size: 13,
-                                            color: preset.accent,
-                                          ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      preset.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily:
-                                            StudioTypography.defaultFontFamily,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: preset.textPrimary,
+                                child: MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: Container(
+                                    width: itemWidth,
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: preset.surfaceBg,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: selected
+                                            ? preset.accent
+                                            : palette.borderStrong,
+                                        width: selected ? 1.8 : 1,
                                       ),
                                     ),
-                                  ],
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            _SwatchDot(preset.workspaceBg),
+                                            const SizedBox(width: 4),
+                                            _SwatchDot(preset.chromeBg),
+                                            const SizedBox(width: 4),
+                                            _SwatchDot(preset.accent),
+                                            const Spacer(),
+                                            if (selected)
+                                              Icon(
+                                                LucideIcons.check,
+                                                size: 13,
+                                                color: preset.accent,
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          preset.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontFamily: StudioTypography
+                                                .defaultFontFamily,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                            color: preset.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                            }).toList(),
                           );
-                        }).toList(),
+                        },
                       ),
                     ),
 

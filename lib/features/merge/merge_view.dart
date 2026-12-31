@@ -174,7 +174,7 @@ class _MergeViewState extends State<MergeView> {
                 enabled: !widget.isRunning && widget.items.isNotEmpty,
                 onPressed: widget.onClearAll,
                 leading: const Icon(LucideIcons.trash2, size: 13),
-                child: const Text('清空'),
+                child: const Text('清空清單'),
               ),
             ],
           ),

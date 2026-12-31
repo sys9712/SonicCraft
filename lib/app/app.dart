@@ -125,6 +125,7 @@ class _MainShellState extends State<MainShell> {
   bool _quitting = false;
 
   _AppPage _activePage = _AppPage.normalize;
+  _AppPage _previousPage = _AppPage.normalize;
 
   // FFmpeg / FFprobe 環境狀態
   FfmpegEnvironmentStatus? _envStatus;
@@ -272,9 +273,66 @@ class _MainShellState extends State<MainShell> {
     exit(0);
   }
 
+  void _navigateToPage(_AppPage page) {
+    if (page == _activePage) return;
+    setState(() {
+      if (_activePage != _AppPage.settings) {
+        _previousPage = _activePage;
+      }
+      _activePage = page;
+    });
+  }
+
+  String get _settingsBackLabel => switch (_previousPage) {
+    _AppPage.normalize => '返回音量平均化',
+    _AppPage.merge => '返回 MP3 合併',
+    _AppPage.textFix => '返回編碼與繁簡修正',
+    _AppPage.settings => '返回主頁',
+  };
+
+  void _clearToolList(ToolType tool) {
+    if (_isRunning) return;
+    setState(() {
+      _scanGeneration++;
+      switch (tool) {
+        case ToolType.normalize:
+          _normalizeItems.clear();
+          _normalizeStatuses.clear();
+        case ToolType.merge:
+          _mergeItems.clear();
+        case ToolType.textFix:
+          _textFixItems.clear();
+          _textFixStatuses.clear();
+      }
+      if (_activeSession?.toolType == tool) {
+        _activeSession = null;
+      }
+      _statusSummary = '已清空「${tool.displayName}」清單，就緒';
+    });
+    _logService.info(tool.logTag, '已清空「${tool.displayName}」清單與狀態訊息');
+    _updateTrayStatus();
+  }
+
+  String _formatSessionSummary(String label, TaskSession session) {
+    final cancelled = session.items
+        .where((i) => i.status == TaskStatus.cancelled)
+        .length;
+    if (session.status == SessionStatus.cancelled) {
+      return '$label已停止：已完成 ${session.completedCount}/${session.totalCount}（已取消 $cancelled'
+          '${session.failedCount > 0 ? '、失敗 ${session.failedCount}' : ''}）';
+    }
+    return '$label：已完成 ${session.completedCount}/${session.totalCount}'
+        '${session.failedCount > 0 ? '（失敗 ${session.failedCount}）' : ''}';
+  }
+
   void _cancelActiveTask() {
+    if (!_isRunning) return;
     _taskEngine.cancel();
-    _logService.warn('SYSTEM', '使用者已請求中止目前任務');
+    setState(() {
+      _statusSummary = '正在停止任務，等待目前項目結束...';
+    });
+    _logService.warn('SYSTEM', '使用者已請求停止目前任務，正在中止子行程...');
+    _updateTrayStatus();
   }
 
   void _updateTrayStatus() {
@@ -631,11 +689,6 @@ class _MainShellState extends State<MainShell> {
 
     final now = DateTime.now();
     final applyTextFix = widget.settings.applyTextFixInTools;
-    final distinctRootDirs = _normalizeItems
-        .map((e) => e.sourceRootDir)
-        .whereType<String>()
-        .toSet();
-    final includeRootFolderName = distinctRootDirs.length > 1;
 
     final taskItems = _normalizeItems.map((item) {
       final targetName = applyTextFix
@@ -652,7 +705,7 @@ class _MainShellState extends State<MainShell> {
               targetFileName: targetName,
               sourceRootDir: item.sourceRootDir,
               preserveStructure: _preserveFolderStructure,
-              includeRootFolderName: includeRootFolderName,
+              includeRootFolderName: true,
             );
       final tempPath = _overwriteOriginal
           ? PathUtils.buildTempMp3Path(outPath)
@@ -717,9 +770,7 @@ class _MainShellState extends State<MainShell> {
             for (final item in updated.items) {
               _normalizeStatuses[item.id] = item.status;
             }
-            _statusSummary =
-                '音量平均化：已完成 ${updated.completedCount}/${updated.totalCount}'
-                '${updated.failedCount > 0 ? '（失敗 ${updated.failedCount}）' : ''}';
+            _statusSummary = _formatSessionSummary('音量平均化', updated);
           });
           _updateTrayStatus();
         },
@@ -845,7 +896,12 @@ class _MainShellState extends State<MainShell> {
         session: session,
         onSessionUpdated: (updated) {
           if (!mounted) return;
-          setState(() => _activeSession = updated);
+          setState(() {
+            _activeSession = updated;
+            if (updated.status == SessionStatus.cancelled) {
+              _statusSummary = _formatSessionSummary('MP3 合併', updated);
+            }
+          });
           _updateTrayStatus();
         },
         executor: (item, isCancelled, _) async {
@@ -942,9 +998,7 @@ class _MainShellState extends State<MainShell> {
             for (final item in updated.items) {
               _textFixStatuses[item.id] = item.status;
             }
-            _statusSummary =
-                '編碼與繁簡修正：已完成 ${updated.completedCount}/${updated.totalCount}'
-                '${updated.failedCount > 0 ? '（失敗 ${updated.failedCount}）' : ''}';
+            _statusSummary = _formatSessionSummary('編碼與繁簡修正', updated);
           });
           _updateTrayStatus();
         },
@@ -1048,12 +1102,8 @@ class _MainShellState extends State<MainShell> {
                               onPickFiles: () => _pickFiles(ToolType.normalize),
                               onPickFolder: () =>
                                   _pickFolder(ToolType.normalize),
-                              onClearAll: () {
-                                setState(() {
-                                  _normalizeItems.clear();
-                                  _normalizeStatuses.clear();
-                                });
-                              },
+                              onClearAll: () =>
+                                  _clearToolList(ToolType.normalize),
                               onRemoveItem: (id) {
                                 setState(() {
                                   _normalizeItems.removeWhere(
@@ -1071,9 +1121,8 @@ class _MainShellState extends State<MainShell> {
                                   setState(
                                     () => _preserveFolderStructure = value,
                                   ),
-                              onOpenSettings: () => setState(
-                                () => _activePage = _AppPage.settings,
-                              ),
+                              onOpenSettings: () =>
+                                  _navigateToPage(_AppPage.settings),
                               onPickOutputDir: _pickNormalizeOutputDir,
                               onStart: _startNormalize,
                             ),
@@ -1088,9 +1137,7 @@ class _MainShellState extends State<MainShell> {
                                   _ingestPaths(paths, ToolType.merge),
                               onPickFiles: () => _pickFiles(ToolType.merge),
                               onPickFolder: () => _pickFolder(ToolType.merge),
-                              onClearAll: () {
-                                setState(() => _mergeItems.clear());
-                              },
+                              onClearAll: () => _clearToolList(ToolType.merge),
                               onRemoveItem: (id) {
                                 setState(() {
                                   _mergeItems.removeWhere((e) => e.id == id);
@@ -1108,9 +1155,8 @@ class _MainShellState extends State<MainShell> {
                               },
                               onNormalizeBeforeMergeChanged: (value) =>
                                   setState(() => _normalizeBeforeMerge = value),
-                              onOpenSettings: () => setState(
-                                () => _activePage = _AppPage.settings,
-                              ),
+                              onOpenSettings: () =>
+                                  _navigateToPage(_AppPage.settings),
                               onStart: _startMerge,
                             ),
                             TextFixView(
@@ -1122,12 +1168,8 @@ class _MainShellState extends State<MainShell> {
                                   _ingestPaths(paths, ToolType.textFix),
                               onPickFiles: () => _pickFiles(ToolType.textFix),
                               onPickFolder: () => _pickFolder(ToolType.textFix),
-                              onClearAll: () {
-                                setState(() {
-                                  _textFixItems.clear();
-                                  _textFixStatuses.clear();
-                                });
-                              },
+                              onClearAll: () =>
+                                  _clearToolList(ToolType.textFix),
                               onRemoveItem: (id) {
                                 setState(() {
                                   _textFixItems.removeWhere((e) => e.id == id);
@@ -1147,6 +1189,12 @@ class _MainShellState extends State<MainShell> {
                               isCheckingUpdate: _isCheckingUpdate,
                               isInstallingFfmpeg: _isInstallingFfmpeg,
                               installMessage: _installMessage,
+                              backLabel: _settingsBackLabel,
+                              onBack: () => _navigateToPage(
+                                _previousPage == _AppPage.settings
+                                    ? _AppPage.normalize
+                                    : _previousPage,
+                              ),
                               onSettingsChanged: (next) {
                                 widget.onSettingsChanged(next);
                               },
@@ -1288,21 +1336,21 @@ class _MainShellState extends State<MainShell> {
             icon: LucideIcons.audioLines,
             label: '音量平均化',
             selected: _activePage == _AppPage.normalize,
-            onTap: () => setState(() => _activePage = _AppPage.normalize),
+            onTap: () => _navigateToPage(_AppPage.normalize),
           ),
           _buildNavItem(
             palette: palette,
             icon: LucideIcons.listMusic,
             label: 'MP3 合併',
             selected: _activePage == _AppPage.merge,
-            onTap: () => setState(() => _activePage = _AppPage.merge),
+            onTap: () => _navigateToPage(_AppPage.merge),
           ),
           _buildNavItem(
             palette: palette,
             icon: LucideIcons.languages,
             label: '編碼與繁簡修正',
             selected: _activePage == _AppPage.textFix,
-            onTap: () => setState(() => _activePage = _AppPage.textFix),
+            onTap: () => _navigateToPage(_AppPage.textFix),
           ),
           const SizedBox(height: 20),
           _buildSidebarGroupTitle(palette, '擴充工具'),
@@ -1331,7 +1379,7 @@ class _MainShellState extends State<MainShell> {
             selected: _activePage == _AppPage.settings,
             badgeText: ffmpegMissing ? '缺 FFmpeg' : null,
             badgeColor: ffmpegMissing ? palette.danger : null,
-            onTap: () => setState(() => _activePage = _AppPage.settings),
+            onTap: () => _navigateToPage(_AppPage.settings),
           ),
           Container(
             margin: const EdgeInsets.all(12),

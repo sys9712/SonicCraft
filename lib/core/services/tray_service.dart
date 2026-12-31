@@ -73,7 +73,7 @@ class TrayService {
       });
 
       final cancelItem = MenuItem.createWithLabelAndType(
-        '中止目前任務',
+        '停止目前任務',
         MenuItemType.normal,
       );
       cancelItem?.isEnabled = false;

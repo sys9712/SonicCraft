@@ -191,6 +191,23 @@ class TaskEngine {
         await Future.wait(List.generate(workerCount, (_) => worker()));
       }
 
+      if (_cancelRequested) {
+        final cancelledItems = currentSession.items
+            .map(
+              (item) =>
+                  item.status == TaskStatus.pending ||
+                      item.status == TaskStatus.processing
+                  ? item.copyWith(status: TaskStatus.cancelled)
+                  : item,
+            )
+            .toList();
+        currentSession = currentSession.copyWith(items: cancelledItems);
+      }
+
+      final cancelledCount = currentSession.items
+          .where((item) => item.status == TaskStatus.cancelled)
+          .length;
+
       final finalStatus = _cancelRequested
           ? SessionStatus.cancelled
           : (currentSession.failedCount > 0 &&
@@ -207,7 +224,9 @@ class TaskEngine {
 
       _logService.info(
         tag,
-        '任務結束：成功 ${currentSession.completedCount}、失敗 ${currentSession.failedCount}（總計 ${currentSession.totalCount}）',
+        _cancelRequested
+            ? '任務已停止：已完成 ${currentSession.completedCount}、已取消 $cancelledCount、失敗 ${currentSession.failedCount}（總計 ${currentSession.totalCount}）'
+            : '任務結束：成功 ${currentSession.completedCount}、失敗 ${currentSession.failedCount}（總計 ${currentSession.totalCount}）',
       );
       return currentSession;
     } finally {

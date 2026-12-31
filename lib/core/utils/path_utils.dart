@@ -159,14 +159,14 @@ class PathUtils {
   /// 計算另存至指定輸出目錄時的最終路徑（保留原始資料夾結構或扁平放置）。
   ///
   /// - [preserveStructure] 為 `false` 或 [sourceRootDir] 為 null 時，直接輸出為 `<outputDir>/<targetFileName>`。
-  /// - 若 [includeRootFolderName] 為 `true`（多資料夾同時拖入時防撞名），會加上頂層資料夾名稱。
+  /// - [includeRootFolderName] 預設為 `true`，會從使用者選取／拖入的那一層資料夾開始保留結構。
   static String buildPreservedOutputPath({
     required String sourcePath,
     required String outputDir,
     required String targetFileName,
     String? sourceRootDir,
     bool preserveStructure = true,
-    bool includeRootFolderName = false,
+    bool includeRootFolderName = true,
   }) {
     if (!preserveStructure ||
         sourceRootDir == null ||

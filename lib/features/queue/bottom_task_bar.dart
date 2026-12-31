@@ -74,16 +74,17 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StudioThemeScope.of(context);
     final session = widget.activeSession;
     final progressPct = session != null && session.totalCount > 0
         ? (session.progress * 100).round()
         : null;
 
     final statusColor = widget.isRunning
-        ? StudioColors.accent
+        ? palette.accent
         : (session?.failedCount ?? 0) > 0
-        ? StudioColors.warning
-        : StudioColors.success;
+        ? palette.warning
+        : palette.success;
 
     final latestLog = _logs.isNotEmpty ? _logs.last.formatLine() : null;
     final displayStatus = widget.statusSummary.isNotEmpty
@@ -94,13 +95,12 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
       height: _expanded ? _expandedHeight : _collapsedHeight,
-      decoration: const BoxDecoration(
-        color: StudioColors.chromeBg,
-        border: Border(top: BorderSide(color: StudioColors.border, width: 1)),
+      decoration: BoxDecoration(
+        color: palette.chromeBg,
+        border: Border(top: BorderSide(color: palette.border, width: 1)),
       ),
       child: Column(
         children: [
-          // 頂部狀態列（固定 36px，扣除 1px border 後 35px）
           SizedBox(
             height: _collapsedHeight - 1,
             child: Padding(
@@ -123,7 +123,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                       overflow: TextOverflow.ellipsis,
                       style: StudioTypography.tabular(
                         fontSize: 12,
-                        color: StudioColors.textSecondary,
+                        color: palette.textSecondary,
                       ),
                     ),
                   ),
@@ -134,8 +134,8 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                       child: ShadProgress(
                         value: session.progress.clamp(0.0, 1.0),
                         minHeight: 5,
-                        backgroundColor: StudioColors.surfaceBg,
-                        color: StudioColors.accent,
+                        backgroundColor: palette.surfaceBg,
+                        color: palette.accent,
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -143,7 +143,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                       '${session.completedCount}/${session.totalCount} ($progressPct%)',
                       style: StudioTypography.tabular(
                         fontSize: 11.5,
-                        color: StudioColors.textPrimary,
+                        color: palette.textPrimary,
                       ),
                     ),
                   ],
@@ -159,17 +159,17 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             LucideIcons.square,
                             size: 12,
-                            color: StudioColors.danger,
+                            color: palette.danger,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             '中止',
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: StudioColors.danger,
+                              color: palette.danger,
                               fontFamily: StudioTypography.defaultFontFamily,
                             ),
                           ),
@@ -204,14 +204,14 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                               ? LucideIcons.chevronDown
                               : LucideIcons.chevronUp,
                           size: 13,
-                          color: StudioColors.textSecondary,
+                          color: palette.textSecondary,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           _expanded ? '收合 Log' : '展開 Log',
                           style: StudioTypography.tabular(
                             fontSize: 11.5,
-                            color: StudioColors.textPrimary,
+                            color: palette.textPrimary,
                           ),
                         ),
                       ],
@@ -221,39 +221,33 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
               ),
             ),
           ),
-
-          // 展開後的即時 Log 檢視區
           if (_expanded)
             Expanded(
               child: Container(
                 width: double.infinity,
-                decoration: const BoxDecoration(
-                  color: StudioColors.workspaceBg,
+                decoration: BoxDecoration(
+                  color: palette.workspaceBg,
                   border: Border(
-                    top: BorderSide(color: StudioColors.border, width: 1),
+                    top: BorderSide(color: palette.border, width: 1),
                   ),
                 ),
                 child: Column(
                   children: [
-                    // Log 工具小列
                     Container(
                       height: 26,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: const BoxDecoration(
-                        color: StudioColors.surfaceBg,
+                      decoration: BoxDecoration(
+                        color: palette.surfaceBg,
                         border: Border(
-                          bottom: BorderSide(
-                            color: StudioColors.border,
-                            width: 1,
-                          ),
+                          bottom: BorderSide(color: palette.border, width: 1),
                         ),
                       ),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             LucideIcons.terminal,
                             size: 12,
-                            color: StudioColors.textMuted,
+                            color: palette.textMuted,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -265,7 +259,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                               overflow: TextOverflow.ellipsis,
                               style: StudioTypography.mono(
                                 fontSize: 11,
-                                color: StudioColors.textMuted,
+                                color: palette.textMuted,
                               ),
                             ),
                           ),
@@ -280,7 +274,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                                 '清除畫面',
                                 style: StudioTypography.tabular(
                                   fontSize: 11,
-                                  color: StudioColors.textSecondary,
+                                  color: palette.textSecondary,
                                 ),
                               ),
                             ),
@@ -295,7 +289,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                                 '尚無執行日誌',
                                 style: StudioTypography.mono(
                                   fontSize: 11.5,
-                                  color: StudioColors.textMuted,
+                                  color: palette.textMuted,
                                 ),
                               ),
                             )
@@ -309,9 +303,9 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                               itemBuilder: (context, index) {
                                 final entry = _logs[index];
                                 final color = switch (entry.level) {
-                                  LogLevel.info => StudioColors.textSecondary,
-                                  LogLevel.warning => StudioColors.warning,
-                                  LogLevel.error => StudioColors.danger,
+                                  LogLevel.info => palette.textSecondary,
+                                  LogLevel.warning => palette.warning,
+                                  LogLevel.error => palette.danger,
                                 };
                                 return Padding(
                                   padding: const EdgeInsets.symmetric(

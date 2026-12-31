@@ -28,23 +28,25 @@ class MergeResult {
   final List<String> chapterLines;
 }
 
-/// 封裝 FFmpeg 音訊處理指令（EBU R128 音量平均化、MP3 合併與時間紀錄檔輸出）。
+/// 封裝 FFmpeg 音訊處理指令（EBU R128 音量平均化、MP3 合併、時間紀錄檔與 ID3 標籤修復）。
 class FfmpegService {
   FfmpegService({
     required this._taskEngine,
     required this._ffprobeService,
     required this._logService,
     String? ffmpegPath,
-  }) : _ffmpegPath = ffmpegPath ?? BinaryLocator.resolveFfmpeg();
+  }) : _ffmpegPathOverride = ffmpegPath;
 
   final TaskEngine _taskEngine;
   final FfprobeService _ffprobeService;
   final LogService _logService;
-  final String _ffmpegPath;
+  final String? _ffmpegPathOverride;
+
+  String get _ffmpegPath =>
+      _ffmpegPathOverride ?? BinaryLocator.resolveFfmpeg();
 
   /// 工具 1：EBU R128 音量平均化（`loudnorm`）。
   ///
-  /// 實作重點：
   /// - 加上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`
   ///   保留 ID3 標籤與內嵌專輯封面軌。
   /// - 嚴禁原地讀寫同一檔案：覆蓋原檔或同路徑時一律先輸出至 `*.tmp.mp3`，
@@ -56,6 +58,7 @@ class FfmpegService {
     double truePeak = -1.5,
     double lra = 11.0,
     int bitrateKbps = 192,
+    Map<String, String>? overrideTags,
     bool Function()? isCancelled,
     void Function(Process process)? onProcessStarted,
   }) async {
@@ -78,6 +81,7 @@ class FfmpegService {
       outputPath: effectiveOutput,
       loudnormFilter: filter,
       bitrateKbps: bitrateKbps,
+      overrideTags: overrideTags,
     );
 
     try {
@@ -126,12 +130,77 @@ class FfmpegService {
     }
   }
 
+  /// 無損重寫 MP3 的 ID3v2.3 UTF-8 標籤（一律先輸出至 `*.tmp.mp3` 再原子替換）。
+  Future<void> rewriteMetadata({
+    required String inputPath,
+    required Map<String, String> overrideTags,
+    bool Function()? isCancelled,
+    void Function(Process process)? onProcessStarted,
+  }) async {
+    if (overrideTags.isEmpty) return;
+    final tempOutputPath = PathUtils.buildTempMp3Path(inputPath);
+    final args = <String>[
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      inputPath,
+      '-map',
+      '0',
+      '-map_metadata',
+      '0',
+      '-c',
+      'copy',
+      '-id3v2_version',
+      '3',
+      for (final entry in overrideTags.entries) ...<String>[
+        '-metadata',
+        '${entry.key}=${entry.value}',
+      ],
+      tempOutputPath,
+    ];
+
+    try {
+      final result = await _taskEngine.runLowPriorityCommand(
+        _ffmpegPath,
+        args,
+        onProcessStarted: onProcessStarted,
+      );
+
+      if (isCancelled?.call() == true) {
+        await PathUtils.safeDelete(tempOutputPath);
+        return;
+      }
+
+      if (result.exitCode != 0) {
+        await PathUtils.safeDelete(tempOutputPath);
+        final stderr = (result.stderr as String? ?? '').trim();
+        throw ProcessException(
+          _ffmpegPath,
+          args,
+          stderr.isEmpty ? 'ffmpeg 更新標籤失敗' : _tailError(stderr),
+          result.exitCode,
+        );
+      }
+
+      await PathUtils.atomicReplaceFile(
+        tempPath: tempOutputPath,
+        targetPath: inputPath,
+      );
+    } catch (_) {
+      await PathUtils.safeDelete(tempOutputPath);
+      rethrow;
+    }
+  }
+
   /// 產生 `loudnorm` 的 FFmpeg 參數陣列（保留 ID3 標籤與封面軌）。
   static List<String> buildNormalizeArgs({
     required String inputPath,
     required String outputPath,
     required String loudnormFilter,
     int bitrateKbps = 192,
+    Map<String, String>? overrideTags,
   }) {
     return <String>[
       '-hide_banner',
@@ -150,6 +219,11 @@ class FfmpegService {
       '3',
       '-c:v',
       'copy',
+      if (overrideTags != null)
+        for (final entry in overrideTags.entries) ...<String>[
+          '-metadata',
+          '${entry.key}=${entry.value}',
+        ],
       '-af',
       loudnormFilter,
       '-c:a',
@@ -203,14 +277,10 @@ class FfmpegService {
   }
 
   /// 工具 2：MP3 合併與時間紀錄檔（`.txt`）輸出。
-  ///
-  /// - 若 [normalizeBeforeMerge] 為 true，會先將各檔案平均化至暫存目錄再合併。
-  /// - 所有來源規格一致且未要求平均音量時，自動走無損 `-c copy`；否則自動統一轉碼合併。
-  /// - `list.txt` 以 UTF-8 無 BOM 寫入，並跳脫路徑中的單引號。
-  /// - 同步輸出同名 `.txt` 時間紀錄檔，使用整數毫秒累加計算。
   Future<MergeResult> mergeFiles({
     required List<AudioFileItem> items,
     required String outputMp3Path,
+    List<String>? chapterTitles,
     bool normalizeBeforeMerge = false,
     double targetLufs = -16.0,
     int bitrateKbps = 192,
@@ -232,7 +302,6 @@ class FfmpegService {
     final tempOutputMp3Path = PathUtils.buildTempMp3Path(outputMp3Path);
 
     try {
-      // 1. 確保所有檔案都有精準毫秒時長與規格資訊
       final resolvedItems = <AudioFileItem>[];
       for (final item in items) {
         if (isCancelled?.call() == true) {
@@ -250,6 +319,12 @@ class FfmpegService {
               channels: info.channels,
               bitRate: info.bitRate,
               trackNumber: info.trackNumber,
+              formatName: info.formatName,
+              codecName: info.codecName,
+              channelLayout: info.channelLayout,
+              hasCoverArt: info.hasCoverArt,
+              coverArtSummary: info.coverArtSummary,
+              tags: info.tags,
               probeStatus: AudioProbeStatus.ready,
             ),
           );
@@ -258,9 +333,15 @@ class FfmpegService {
         }
       }
 
-      // 2. 若勾選「合併時順便平均各檔音量」，先於暫存目錄逐一平均化
       final mergeInputPaths = <String>[];
       final timelineEntries = <({String title, int durationMs})>[];
+
+      String titleAt(int i, AudioFileItem item) {
+        if (chapterTitles != null && i < chapterTitles.length) {
+          return chapterTitles[i];
+        }
+        return item.baseNameWithoutExtension;
+      }
 
       if (normalizeBeforeMerge) {
         for (var i = 0; i < resolvedItems.length; i++) {
@@ -292,27 +373,26 @@ class FfmpegService {
           );
           mergeInputPaths.add(normalizedTempPath);
           timelineEntries.add((
-            title: item.baseNameWithoutExtension,
+            title: titleAt(i, item),
             durationMs: actualDurationMs,
           ));
         }
       } else {
-        for (final item in resolvedItems) {
+        for (var i = 0; i < resolvedItems.length; i++) {
+          final item = resolvedItems[i];
           mergeInputPaths.add(item.path);
           timelineEntries.add((
-            title: item.baseNameWithoutExtension,
+            title: titleAt(i, item),
             durationMs: item.durationMs ?? 0,
           ));
         }
       }
 
-      // 3. 寫入 UTF-8 無 BOM 的 list.txt（並跳脫單引號）
       final listTxtPath = p.join(tempWorkDir.path, 'list.txt');
       final listContent = buildConcatListContent(mergeInputPaths);
       await File(listTxtPath)
           .writeAsBytes(utf8.encode(listContent), flush: true);
 
-      // 4. 決定無損 copy 或統一規格轉碼合併
       final useLosslessCopy =
           !normalizeBeforeMerge && canUseLosslessConcat(resolvedItems);
       _logService.info(
@@ -372,7 +452,6 @@ class FfmpegService {
         targetPath: outputMp3Path,
       );
 
-      // 5. 產生並寫入時間紀錄檔（.txt，UTF-8 無 BOM）
       final timeline = buildChapterTimeline(timelineEntries);
       final chapterTxtPath = PathUtils.buildChapterTxtPath(outputMp3Path);
       final chapterText = '${timeline.lines.join('\n')}\n';

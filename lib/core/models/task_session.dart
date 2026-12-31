@@ -1,16 +1,19 @@
 /// 任務工具類型（供 Log 標籤與 task_session.json 識別）。
 enum ToolType {
   normalize,
-  merge;
+  merge,
+  textFix;
 
   String get logTag => switch (this) {
     ToolType.normalize => 'NORMALIZE',
     ToolType.merge => 'MERGE',
+    ToolType.textFix => 'TEXTFIX',
   };
 
   String get displayName => switch (this) {
     ToolType.normalize => '音量平均化',
     ToolType.merge => 'MP3 合併與時間軸',
+    ToolType.textFix => '編碼與繁簡修正',
   };
 }
 

@@ -118,6 +118,44 @@ class PathUtils {
     }
   }
 
+  /// 安全重新命名檔案（避免同目錄撞名覆蓋其他檔案）；若名稱未變更則直接回傳原路徑。
+  static Future<String> safeRenameFile({
+    required String sourcePath,
+    required String newFileName,
+  }) async {
+    final dir = p.dirname(sourcePath);
+    final sanitized = newFileName.trim();
+    if (sanitized.isEmpty) return sourcePath;
+
+    var targetPath = p.join(dir, sanitized);
+    if (targetPath == sourcePath) return sourcePath;
+
+    // 僅大小寫變更時（macOS/Windows 不區分大小寫檔案系統），透過暫存檔中轉。
+    if (p.canonicalize(sourcePath).toLowerCase() ==
+        p.canonicalize(targetPath).toLowerCase()) {
+      final tempPath = p.join(
+        dir,
+        '.rename_${DateTime.now().microsecondsSinceEpoch}_${p.basename(sourcePath)}',
+      );
+      await File(sourcePath).rename(tempPath);
+      await File(tempPath).rename(targetPath);
+      return targetPath;
+    }
+
+    if (await File(targetPath).exists()) {
+      final stem = p.basenameWithoutExtension(sanitized);
+      final ext = p.extension(sanitized);
+      var counter = 1;
+      while (await File(p.join(dir, '$stem ($counter)$ext')).exists()) {
+        counter++;
+      }
+      targetPath = p.join(dir, '$stem ($counter)$ext');
+    }
+
+    await File(sourcePath).rename(targetPath);
+    return targetPath;
+  }
+
   /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `.mp3` 檔案路徑清單。
   static Future<List<String>> collectMp3Files(
     Iterable<String> inputPaths,

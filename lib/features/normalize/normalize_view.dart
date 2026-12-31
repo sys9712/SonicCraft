@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/models/audio_file_item.dart';
 import '../../core/models/task_session.dart';
 import '../../core/utils/time_formatter.dart';
+import '../queue/mp3_info_dialog.dart';
 
 /// 工具 1：音量平均化（Batch Loudness Normalizer）工作區。
 class NormalizeView extends StatefulWidget {
@@ -17,14 +18,17 @@ class NormalizeView extends StatefulWidget {
     required this.targetLufs,
     required this.overwriteOriginal,
     required this.outputDir,
+    required this.fixEncodingAndTags,
     required this.isRunning,
     required this.onFilesDropped,
     required this.onPickFiles,
     required this.onPickFolder,
     required this.onClearAll,
     required this.onRemoveItem,
+    required this.onItemTap,
     required this.onTargetLufsChanged,
     required this.onOverwriteChanged,
+    required this.onFixEncodingAndTagsChanged,
     required this.onPickOutputDir,
     required this.onStart,
   });
@@ -34,6 +38,7 @@ class NormalizeView extends StatefulWidget {
   final double targetLufs;
   final bool overwriteOriginal;
   final String? outputDir;
+  final bool fixEncodingAndTags;
   final bool isRunning;
 
   final ValueChanged<List<String>> onFilesDropped;
@@ -41,8 +46,10 @@ class NormalizeView extends StatefulWidget {
   final VoidCallback onPickFolder;
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
+  final ValueChanged<AudioFileItem> onItemTap;
   final ValueChanged<double> onTargetLufsChanged;
   final ValueChanged<bool> onOverwriteChanged;
+  final ValueChanged<bool> onFixEncodingAndTagsChanged;
   final VoidCallback onPickOutputDir;
   final VoidCallback onStart;
 
@@ -57,6 +64,7 @@ class _NormalizeViewState extends State<NormalizeView> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StudioThemeScope.of(context);
     final canRun =
         !widget.isRunning &&
         widget.items.isNotEmpty &&
@@ -69,19 +77,13 @@ class _NormalizeViewState extends State<NormalizeView> {
         Container(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: const BoxDecoration(
-            color: StudioColors.workspaceBg,
-            border: Border(
-              bottom: BorderSide(color: StudioColors.border, width: 1),
-            ),
+          decoration: BoxDecoration(
+            color: palette.workspaceBg,
+            border: Border(bottom: BorderSide(color: palette.border, width: 1)),
           ),
           child: Row(
             children: [
-              const Icon(
-                LucideIcons.audioLines,
-                size: 16,
-                color: StudioColors.accent,
-              ),
+              Icon(LucideIcons.audioLines, size: 16, color: palette.accent),
               const SizedBox(width: 8),
               Text(
                 '音量平均化',
@@ -89,22 +91,22 @@ class _NormalizeViewState extends State<NormalizeView> {
                   fontFamily: StudioTypography.defaultFontFamily,
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: StudioColors.textPrimary,
+                  color: palette.textPrimary,
                 ),
               ),
               const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
-                  color: StudioColors.surfaceBg,
+                  color: palette.surfaceBg,
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: StudioColors.border, width: 1),
+                  border: Border.all(color: palette.border, width: 1),
                 ),
                 child: Text(
                   '${widget.items.length} 個檔案',
                   style: StudioTypography.tabular(
                     fontSize: 11,
-                    color: StudioColors.textSecondary,
+                    color: palette.textSecondary,
                   ),
                 ),
               ),
@@ -159,29 +161,25 @@ class _NormalizeViewState extends State<NormalizeView> {
                     break;
                 }
               }
-              if (paths.isNotEmpty) {
-                widget.onFilesDropped(paths);
-              }
+              if (paths.isNotEmpty) widget.onFilesDropped(paths);
             },
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Container(
                 decoration: BoxDecoration(
                   color: widget.items.isEmpty
-                      ? StudioColors.surfaceBg
-                      : StudioColors.workspaceBg,
+                      ? palette.surfaceBg
+                      : palette.workspaceBg,
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
-                    color: _isDragging
-                        ? StudioColors.accent
-                        : StudioColors.border,
+                    color: _isDragging ? palette.accent : palette.border,
                     width: 1,
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: widget.items.isEmpty
-                    ? _buildEmptyDropZone()
-                    : _buildFileTable(),
+                    ? _buildEmptyDropZone(palette)
+                    : _buildFileTable(palette),
               ),
             ),
           ),
@@ -191,11 +189,9 @@ class _NormalizeViewState extends State<NormalizeView> {
         Container(
           height: 56,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: const BoxDecoration(
-            color: StudioColors.chromeBg,
-            border: Border(
-              top: BorderSide(color: StudioColors.border, width: 1),
-            ),
+          decoration: BoxDecoration(
+            color: palette.chromeBg,
+            border: Border(top: BorderSide(color: palette.border, width: 1)),
           ),
           child: Row(
             children: [
@@ -204,12 +200,32 @@ class _NormalizeViewState extends State<NormalizeView> {
                 style: TextStyle(
                   fontFamily: StudioTypography.defaultFontFamily,
                   fontSize: 12,
-                  color: StudioColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              // 目標響度說明圖示按鈕
+              Semantics(
+                label: '目標響度說明',
+                button: true,
+                child: GestureDetector(
+                  onTap: () => showLoudnessInfoDialog(context),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        LucideIcons.circleHelp,
+                        size: 14,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
               SizedBox(
-                width: 128,
+                width: 118,
                 child: ShadSelect<double>(
                   enabled: !widget.isRunning,
                   initialValue: widget.targetLufs,
@@ -220,7 +236,7 @@ class _NormalizeViewState extends State<NormalizeView> {
                     '${value.toStringAsFixed(1)} LUFS',
                     style: StudioTypography.tabular(
                       fontSize: 12,
-                      color: StudioColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
                   ),
                   options: _lufsPresets
@@ -236,18 +252,18 @@ class _NormalizeViewState extends State<NormalizeView> {
                       .toList(),
                 ),
               ),
-              const SizedBox(width: 16),
+              const SizedBox(width: 12),
               Text(
-                '輸出方式',
+                '輸出',
                 style: TextStyle(
                   fontFamily: StudioTypography.defaultFontFamily,
                   fontSize: 12,
-                  color: StudioColors.textSecondary,
+                  color: palette.textSecondary,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               SizedBox(
-                width: 186,
+                width: 170,
                 child: ShadSelect<bool>(
                   enabled: !widget.isRunning,
                   initialValue: widget.overwriteOriginal,
@@ -259,7 +275,7 @@ class _NormalizeViewState extends State<NormalizeView> {
                     style: TextStyle(
                       fontFamily: StudioTypography.defaultFontFamily,
                       fontSize: 12,
-                      color: StudioColors.textPrimary,
+                      color: palette.textPrimary,
                     ),
                   ),
                   options: const [
@@ -269,24 +285,38 @@ class _NormalizeViewState extends State<NormalizeView> {
                 ),
               ),
               if (!widget.overwriteOriginal) ...[
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 ShadButton.outline(
                   size: ShadButtonSize.sm,
                   enabled: !widget.isRunning,
                   onPressed: widget.onPickOutputDir,
                   leading: const Icon(LucideIcons.folderOutput, size: 13),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 160),
+                    constraints: const BoxConstraints(maxWidth: 120),
                     child: Text(
                       widget.outputDir != null && widget.outputDir!.isNotEmpty
                           ? p.basename(widget.outputDir!)
-                          : '選擇輸出資料夾',
+                          : '選擇目錄',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
               ],
+              const SizedBox(width: 12),
+              ShadCheckbox(
+                value: widget.fixEncodingAndTags,
+                enabled: !widget.isRunning,
+                onChanged: widget.onFixEncodingAndTagsChanged,
+                label: Text(
+                  '修正編碼/繁簡',
+                  style: TextStyle(
+                    fontFamily: StudioTypography.defaultFontFamily,
+                    fontSize: 12,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
               const Spacer(),
               ShadButton(
                 size: ShadButtonSize.sm,
@@ -302,7 +332,7 @@ class _NormalizeViewState extends State<NormalizeView> {
     );
   }
 
-  Widget _buildEmptyDropZone() {
+  Widget _buildEmptyDropZone(StudioPalette palette) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -311,20 +341,16 @@ class _NormalizeViewState extends State<NormalizeView> {
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: _isDragging
-                  ? StudioColors.accentSoft
-                  : StudioColors.hoverBg,
+              color: _isDragging ? palette.accentSoft : palette.hoverBg,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: _isDragging ? StudioColors.accent : StudioColors.border,
+                color: _isDragging ? palette.accent : palette.border,
               ),
             ),
             child: Icon(
               LucideIcons.upload,
               size: 20,
-              color: _isDragging
-                  ? StudioColors.accent
-                  : StudioColors.textSecondary,
+              color: _isDragging ? palette.accent : palette.textSecondary,
             ),
           ),
           const SizedBox(height: 12),
@@ -334,16 +360,16 @@ class _NormalizeViewState extends State<NormalizeView> {
               fontFamily: StudioTypography.defaultFontFamily,
               fontSize: 13.5,
               fontWeight: FontWeight.w500,
-              color: StudioColors.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 6),
           Text(
-            '採用 EBU R128 響度標準化，自動保留 ID3 標籤與內嵌封面，覆蓋原檔一律經 .tmp.mp3 原子替換',
+            '採用 EBU R128 響度標準化，自動保留 ID3 標籤與內嵌封面；點擊任一列可查看完整 MP3 資訊',
             style: TextStyle(
               fontFamily: StudioTypography.defaultFontFamily,
               fontSize: 12,
-              color: StudioColors.textMuted,
+              color: palette.textMuted,
             ),
           ),
         ],
@@ -351,33 +377,40 @@ class _NormalizeViewState extends State<NormalizeView> {
     );
   }
 
-  Widget _buildFileTable() {
+  Widget _buildFileTable(StudioPalette palette) {
     return Column(
       children: [
-        // 表頭（固定 34px）
         Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: const BoxDecoration(
-            color: StudioColors.surfaceBg,
-            border: Border(
-              bottom: BorderSide(color: StudioColors.border, width: 1),
-            ),
+          decoration: BoxDecoration(
+            color: palette.surfaceBg,
+            border: Border(bottom: BorderSide(color: palette.border, width: 1)),
           ),
           child: Row(
             children: [
-              SizedBox(width: 40, child: _headerText('#')),
-              Expanded(flex: 5, child: _headerText('檔案名稱')),
-              SizedBox(width: 84, child: _headerText('大小', alignRight: true)),
-              SizedBox(width: 92, child: _headerText('時長', alignRight: true)),
-              SizedBox(width: 112, child: _headerText('規格', alignRight: true)),
-              SizedBox(width: 96, child: _headerText('狀態', alignRight: true)),
+              SizedBox(width: 40, child: _headerText('#', palette)),
+              Expanded(flex: 5, child: _headerText('檔案名稱（點擊查看資訊）', palette)),
+              SizedBox(
+                width: 84,
+                child: _headerText('大小', palette, alignRight: true),
+              ),
+              SizedBox(
+                width: 92,
+                child: _headerText('時長', palette, alignRight: true),
+              ),
+              SizedBox(
+                width: 112,
+                child: _headerText('規格', palette, alignRight: true),
+              ),
+              SizedBox(
+                width: 86,
+                child: _headerText('狀態', palette, alignRight: true),
+              ),
               const SizedBox(width: 34),
             ],
           ),
         ),
-
-        // 高密度表格列（列高 38px）
         Expanded(
           child: ListView.builder(
             itemCount: widget.items.length,
@@ -385,95 +418,104 @@ class _NormalizeViewState extends State<NormalizeView> {
             itemBuilder: (context, index) {
               final item = widget.items[index];
               final taskStatus = widget.itemStatuses[item.id];
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: index.isEven
-                      ? StudioColors.workspaceBg
-                      : StudioColors.chromeBg,
-                  border: const Border(
-                    bottom: BorderSide(color: StudioColors.border, width: 1),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 40,
-                      child: Text(
-                        '${index + 1}',
-                        style: StudioTypography.tabular(
-                          fontSize: 12,
-                          color: StudioColors.textMuted,
-                        ),
+              return GestureDetector(
+                onTap: () => widget.onItemTap(item),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: index.isEven
+                          ? palette.workspaceBg
+                          : palette.chromeBg,
+                      border: Border(
+                        bottom: BorderSide(color: palette.border, width: 1),
                       ),
                     ),
-                    Expanded(
-                      flex: 5,
-                      child: Text(
-                        item.fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: StudioTypography.defaultFontFamily,
-                          fontSize: 12.5,
-                          color: StudioColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 84,
-                      child: Text(
-                        TimeFormatter.formatFileSize(item.sizeBytes),
-                        textAlign: TextAlign.right,
-                        style: StudioTypography.tabular(
-                          fontSize: 12,
-                          color: StudioColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 92, child: _buildDurationCell(item)),
-                    SizedBox(
-                      width: 112,
-                      child: Text(
-                        item.formatSummary,
-                        textAlign: TextAlign.right,
-                        style: StudioTypography.tabular(
-                          fontSize: 11.5,
-                          color: StudioColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 96,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: _buildStatusLabel(item, taskStatus),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 34,
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: GestureDetector(
-                          onTap: widget.isRunning
-                              ? null
-                              : () => widget.onRemoveItem(item.id),
-                          child: MouseRegion(
-                            cursor: widget.isRunning
-                                ? SystemMouseCursors.basic
-                                : SystemMouseCursors.click,
-                            child: Icon(
-                              LucideIcons.x,
-                              size: 13,
-                              color: widget.isRunning
-                                  ? StudioColors.textMuted
-                                  : StudioColors.textSecondary,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 40,
+                          child: Text(
+                            '${index + 1}',
+                            style: StudioTypography.tabular(
+                              fontSize: 12,
+                              color: palette.textMuted,
                             ),
                           ),
                         ),
-                      ),
+                        Expanded(
+                          flex: 5,
+                          child: Text(
+                            item.fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: StudioTypography.defaultFontFamily,
+                              fontSize: 12.5,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 84,
+                          child: Text(
+                            TimeFormatter.formatFileSize(item.sizeBytes),
+                            textAlign: TextAlign.right,
+                            style: StudioTypography.tabular(
+                              fontSize: 12,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 92,
+                          child: _buildDurationCell(palette, item),
+                        ),
+                        SizedBox(
+                          width: 112,
+                          child: Text(
+                            item.formatSummary,
+                            textAlign: TextAlign.right,
+                            style: StudioTypography.tabular(
+                              fontSize: 11.5,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 86,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _buildStatusLabel(palette, item, taskStatus),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 34,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: GestureDetector(
+                              onTap: widget.isRunning
+                                  ? null
+                                  : () => widget.onRemoveItem(item.id),
+                              child: MouseRegion(
+                                cursor: widget.isRunning
+                                    ? SystemMouseCursors.basic
+                                    : SystemMouseCursors.click,
+                                child: Icon(
+                                  LucideIcons.x,
+                                  size: 13,
+                                  color: widget.isRunning
+                                      ? palette.textMuted
+                                      : palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               );
             },
@@ -483,7 +525,11 @@ class _NormalizeViewState extends State<NormalizeView> {
     );
   }
 
-  Widget _headerText(String label, {bool alignRight = false}) {
+  Widget _headerText(
+    String label,
+    StudioPalette palette, {
+    bool alignRight = false,
+  }) {
     return Text(
       label,
       textAlign: alignRight ? TextAlign.right : TextAlign.left,
@@ -491,22 +537,19 @@ class _NormalizeViewState extends State<NormalizeView> {
         fontFamily: StudioTypography.defaultFontFamily,
         fontSize: 11.5,
         fontWeight: FontWeight.w500,
-        color: StudioColors.textSecondary,
+        color: palette.textSecondary,
       ),
     );
   }
 
-  Widget _buildDurationCell(AudioFileItem item) {
+  Widget _buildDurationCell(StudioPalette palette, AudioFileItem item) {
     if (item.probeStatus == AudioProbeStatus.error) {
       return Text(
         '錯誤／無法讀取',
         textAlign: TextAlign.right,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: StudioTypography.tabular(
-          fontSize: 11,
-          color: StudioColors.danger,
-        ),
+        style: StudioTypography.tabular(fontSize: 11, color: palette.danger),
       );
     }
     if (item.probeStatus == AudioProbeStatus.scanning ||
@@ -516,64 +559,50 @@ class _NormalizeViewState extends State<NormalizeView> {
         textAlign: TextAlign.right,
         style: StudioTypography.tabular(
           fontSize: 11.5,
-          color: StudioColors.textMuted,
+          color: palette.textMuted,
         ),
       );
     }
     return Text(
       TimeFormatter.formatDurationMs(item.durationMs),
       textAlign: TextAlign.right,
-      style: StudioTypography.tabular(
-        fontSize: 12,
-        color: StudioColors.textPrimary,
-      ),
+      style: StudioTypography.tabular(fontSize: 12, color: palette.textPrimary),
     );
   }
 
-  Widget _buildStatusLabel(AudioFileItem item, TaskStatus? status) {
+  Widget _buildStatusLabel(
+    StudioPalette palette,
+    AudioFileItem item,
+    TaskStatus? status,
+  ) {
     if (item.probeStatus == AudioProbeStatus.error) {
       return Text(
         '無法讀取',
-        style: StudioTypography.tabular(
-          fontSize: 11.5,
-          color: StudioColors.danger,
-        ),
+        style: StudioTypography.tabular(fontSize: 11.5, color: palette.danger),
       );
     }
     return switch (status) {
       TaskStatus.processing => Text(
         '處理中',
-        style: StudioTypography.tabular(
-          fontSize: 11.5,
-          color: StudioColors.accent,
-        ),
+        style: StudioTypography.tabular(fontSize: 11.5, color: palette.accent),
       ),
       TaskStatus.completed => Text(
         '已完成',
-        style: StudioTypography.tabular(
-          fontSize: 11.5,
-          color: StudioColors.success,
-        ),
+        style: StudioTypography.tabular(fontSize: 11.5, color: palette.success),
       ),
       TaskStatus.failed => Text(
         '失敗',
-        style: StudioTypography.tabular(
-          fontSize: 11.5,
-          color: StudioColors.danger,
-        ),
+        style: StudioTypography.tabular(fontSize: 11.5, color: palette.danger),
       ),
       TaskStatus.cancelled => Text(
         '已取消',
-        style: StudioTypography.tabular(
-          fontSize: 11.5,
-          color: StudioColors.warning,
-        ),
+        style: StudioTypography.tabular(fontSize: 11.5, color: palette.warning),
       ),
       _ => Text(
         '待命',
         style: StudioTypography.tabular(
           fontSize: 11.5,
-          color: StudioColors.textMuted,
+          color: palette.textMuted,
         ),
       ),
     };

@@ -3,7 +3,7 @@ import 'package:path/path.dart' as p;
 /// 單一音訊檔的 FFprobe 掃描狀態。
 enum AudioProbeStatus { pending, scanning, ready, error }
 
-/// 清單中的單一 MP3 檔案項目模型。
+/// 清單中的單一 MP3 檔案項目模型（含完整中繼資訊供資訊檢視與編碼修復使用）。
 class AudioFileItem {
   const AudioFileItem({
     required this.id,
@@ -16,6 +16,12 @@ class AudioFileItem {
     this.channels,
     this.bitRate,
     this.trackNumber,
+    this.formatName,
+    this.codecName,
+    this.channelLayout,
+    this.hasCoverArt = false,
+    this.coverArtSummary,
+    this.tags = const <String, String>{},
     this.probeStatus = AudioProbeStatus.pending,
     this.errorMessage,
   });
@@ -40,6 +46,13 @@ class AudioFileItem {
 
   /// ID3 曲目編號（若存在）。
   final int? trackNumber;
+
+  final String? formatName;
+  final String? codecName;
+  final String? channelLayout;
+  final bool hasCoverArt;
+  final String? coverArtSummary;
+  final Map<String, String> tags;
 
   final AudioProbeStatus probeStatus;
   final String? errorMessage;
@@ -68,6 +81,12 @@ class AudioFileItem {
     int? channels,
     int? bitRate,
     int? trackNumber,
+    String? formatName,
+    String? codecName,
+    String? channelLayout,
+    bool? hasCoverArt,
+    String? coverArtSummary,
+    Map<String, String>? tags,
     AudioProbeStatus? probeStatus,
     String? errorMessage,
     bool clearError = false,
@@ -83,6 +102,12 @@ class AudioFileItem {
       channels: channels ?? this.channels,
       bitRate: bitRate ?? this.bitRate,
       trackNumber: trackNumber ?? this.trackNumber,
+      formatName: formatName ?? this.formatName,
+      codecName: codecName ?? this.codecName,
+      channelLayout: channelLayout ?? this.channelLayout,
+      hasCoverArt: hasCoverArt ?? this.hasCoverArt,
+      coverArtSummary: coverArtSummary ?? this.coverArtSummary,
+      tags: tags ?? this.tags,
       probeStatus: probeStatus ?? this.probeStatus,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
@@ -100,6 +125,12 @@ class AudioFileItem {
       'channels': channels,
       'bitRate': bitRate,
       'trackNumber': trackNumber,
+      'formatName': formatName,
+      'codecName': codecName,
+      'channelLayout': channelLayout,
+      'hasCoverArt': hasCoverArt,
+      'coverArtSummary': coverArtSummary,
+      'tags': tags,
       'probeStatus': probeStatus.name,
       'errorMessage': errorMessage,
     };
@@ -107,6 +138,7 @@ class AudioFileItem {
 
   factory AudioFileItem.fromJson(Map<String, dynamic> json) {
     final statusName = json['probeStatus'] as String? ?? 'pending';
+    final rawTags = json['tags'] as Map<String, dynamic>? ?? const {};
     return AudioFileItem(
       id: json['id'] as String,
       path: json['path'] as String,
@@ -120,6 +152,12 @@ class AudioFileItem {
       channels: (json['channels'] as num?)?.toInt(),
       bitRate: (json['bitRate'] as num?)?.toInt(),
       trackNumber: (json['trackNumber'] as num?)?.toInt(),
+      formatName: json['formatName'] as String?,
+      codecName: json['codecName'] as String?,
+      channelLayout: json['channelLayout'] as String?,
+      hasCoverArt: json['hasCoverArt'] as bool? ?? false,
+      coverArtSummary: json['coverArtSummary'] as String?,
+      tags: rawTags.map((k, v) => MapEntry(k, v.toString())),
       probeStatus: AudioProbeStatus.values.firstWhere(
         (e) => e.name == statusName,
         orElse: () => AudioProbeStatus.pending,

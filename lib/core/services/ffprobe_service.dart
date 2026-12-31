@@ -6,7 +6,7 @@ import '../models/audio_file_item.dart';
 import 'binary_locator.dart';
 import 'log_service.dart';
 
-/// FFprobe 解析出的單一音訊檔資訊。
+/// FFprobe 解析出的單一音訊檔完整資訊。
 class AudioProbeInfo {
   const AudioProbeInfo({
     required this.durationMs,
@@ -14,6 +14,12 @@ class AudioProbeInfo {
     this.channels,
     this.bitRate,
     this.trackNumber,
+    this.formatName,
+    this.codecName,
+    this.channelLayout,
+    this.hasCoverArt = false,
+    this.coverArtSummary,
+    this.tags = const <String, String>{},
   });
 
   final int durationMs;
@@ -21,15 +27,24 @@ class AudioProbeInfo {
   final int? channels;
   final int? bitRate;
   final int? trackNumber;
+  final String? formatName;
+  final String? codecName;
+  final String? channelLayout;
+  final bool hasCoverArt;
+  final String? coverArtSummary;
+  final Map<String, String> tags;
 }
 
-/// 封裝 `ffprobe` 呼叫，讀取精準毫秒時長、取樣率、聲道數與 ID3 曲目編號。
+/// 封裝 `ffprobe` 呼叫，讀取精準毫秒時長、取樣率、聲道數、封面軌與全部 ID3 標籤。
 class FfprobeService {
   FfprobeService({String? ffprobePath, this._logService})
-    : _ffprobePath = ffprobePath ?? BinaryLocator.resolveFfprobe();
+    : _ffprobePathOverride = ffprobePath;
 
-  final String _ffprobePath;
+  final String? _ffprobePathOverride;
   final LogService? _logService;
+
+  String get _ffprobePath =>
+      _ffprobePathOverride ?? BinaryLocator.resolveFfprobe();
 
   /// 使用規格指令讀取精準毫秒時長：
   /// `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 <filePath>`
@@ -63,17 +78,22 @@ class FfprobeService {
     return (seconds * 1000).round();
   }
 
-  /// 讀取音訊檔的完整中繼資訊（精準毫秒時長、取樣率、聲道數、位元率與曲目編號）。
+  /// 讀取音訊檔的完整中繼資訊（精準毫秒時長、取樣率、聲道數、位元率、封面與所有 ID3 標籤）。
   Future<AudioProbeInfo> probeAudioInfo(String filePath) async {
-    final result = await Process.run(_ffprobePath, <String>[
-      '-v',
-      'error',
-      '-print_format',
-      'json',
-      '-show_format',
-      '-show_streams',
-      filePath,
-    ]);
+    final result = await Process.run(
+      _ffprobePath,
+      <String>[
+        '-v',
+        'error',
+        '-print_format',
+        'json',
+        '-show_format',
+        '-show_streams',
+        filePath,
+      ],
+      stdoutEncoding: null,
+      stderrEncoding: utf8,
+    );
 
     if (result.exitCode != 0) {
       final err = (result.stderr as String? ?? '').trim();
@@ -85,7 +105,9 @@ class FfprobeService {
       );
     }
 
-    final rawJson = (result.stdout as String? ?? '').trim();
+    final rawBytes = result.stdout as List<int>;
+    // 允許 malformed 以保留可能存在於舊標籤內的異常位元組，後續交由 TextEncodingFixer 辨識。
+    final rawJson = utf8.decode(rawBytes, allowMalformed: true).trim();
     final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
 
     final format = decoded['format'] as Map<String, dynamic>?;
@@ -94,10 +116,13 @@ class FfprobeService {
         .toList();
 
     Map<String, dynamic>? audioStream;
+    Map<String, dynamic>? coverStream;
     for (final stream in streams) {
-      if (stream['codec_type'] == 'audio') {
+      final codecType = stream['codec_type']?.toString();
+      if (codecType == 'audio' && audioStream == null) {
         audioStream = stream;
-        break;
+      } else if (codecType == 'video' && coverStream == null) {
+        coverStream = stream;
       }
     }
 
@@ -125,9 +150,40 @@ class FfprobeService {
           audioStream?['bit_rate']?.toString() ??
           '',
     );
+    final formatName =
+        format?['format_long_name']?.toString() ??
+        format?['format_name']?.toString();
+    final codecName =
+        audioStream?['codec_long_name']?.toString() ??
+        audioStream?['codec_name']?.toString();
+    final channelLayout = audioStream?['channel_layout']?.toString();
 
-    final tags = format?['tags'] as Map<String, dynamic>?;
-    final trackRaw = tags?['track']?.toString() ?? tags?['TRACK']?.toString();
+    final hasCoverArt = coverStream != null;
+    String? coverArtSummary;
+    if (coverStream != null) {
+      final cCodec = coverStream['codec_name']?.toString() ?? 'image';
+      final cw = coverStream['width'];
+      final ch = coverStream['height'];
+      coverArtSummary = (cw != null && ch != null)
+          ? '$cCodec · $cw×$ch'
+          : cCodec;
+    }
+
+    final tags = <String, String>{};
+    final rawFormatTags = format?['tags'] as Map<String, dynamic>?;
+    if (rawFormatTags != null) {
+      for (final entry in rawFormatTags.entries) {
+        tags[entry.key] = entry.value?.toString() ?? '';
+      }
+    }
+    final rawStreamTags = audioStream?['tags'] as Map<String, dynamic>?;
+    if (rawStreamTags != null) {
+      for (final entry in rawStreamTags.entries) {
+        tags.putIfAbsent(entry.key, () => entry.value?.toString() ?? '');
+      }
+    }
+
+    final trackRaw = tags['track'] ?? tags['TRACK'];
     final trackNumber = _parseTrackNumber(trackRaw);
 
     return AudioProbeInfo(
@@ -136,10 +192,16 @@ class FfprobeService {
       channels: channels,
       bitRate: bitRate,
       trackNumber: trackNumber,
+      formatName: formatName,
+      codecName: codecName,
+      channelLayout: channelLayout,
+      hasCoverArt: hasCoverArt,
+      coverArtSummary: coverArtSummary,
+      tags: tags,
     );
   }
 
-  /// 分批於背景掃描清單中的音訊時長與規格（預設最大併發數為 4）。
+  /// 分批於背景掃描清單中的音訊時長與完整規格（預設最大併發數為 4）。
   Future<void> scanBatch(
     List<AudioFileItem> items, {
     int maxConcurrent = 4,
@@ -176,6 +238,12 @@ class FfprobeService {
               channels: info.channels,
               bitRate: info.bitRate,
               trackNumber: info.trackNumber,
+              formatName: info.formatName,
+              codecName: info.codecName,
+              channelLayout: info.channelLayout,
+              hasCoverArt: info.hasCoverArt,
+              coverArtSummary: info.coverArtSummary,
+              tags: info.tags,
               probeStatus: AudioProbeStatus.ready,
               clearError: true,
             ),
@@ -198,7 +266,6 @@ class FfprobeService {
 
   static int? _parseTrackNumber(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
-    // 支援 "3" 或 "3/12" 格式
     final head = raw.trim().split('/').first.trim();
     return int.tryParse(head);
   }

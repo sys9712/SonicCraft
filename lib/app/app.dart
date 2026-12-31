@@ -8,41 +8,100 @@ import 'package:path/path.dart' as p;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/models/app_settings.dart';
 import '../core/models/audio_file_item.dart';
 import '../core/models/task_session.dart';
+import '../core/services/binary_locator.dart';
 import '../core/services/ffmpeg_service.dart';
 import '../core/services/ffprobe_service.dart';
 import '../core/services/log_service.dart';
 import '../core/services/session_service.dart';
 import '../core/services/task_engine.dart';
+import '../core/services/tray_service.dart';
 import '../core/utils/natural_sort.dart';
 import '../core/utils/path_utils.dart';
+import '../core/utils/text_encoding_fixer.dart';
 import '../features/merge/merge_view.dart';
 import '../features/normalize/normalize_view.dart';
 import '../features/queue/bottom_task_bar.dart';
+import '../features/queue/mp3_info_dialog.dart';
+import '../features/settings/settings_view.dart';
+import '../features/text_fix/text_fix_view.dart';
 import 'theme.dart';
 
-/// 音律工坊 · SonicCraft 應用程式根節點（採用 `ShadApp` Dark Studio 主題）。
-class Mp3ToolboxApp extends StatelessWidget {
+enum _AppPage { normalize, merge, textFix, settings }
+
+/// 音律工坊 · SonicCraft 應用程式根節點（支援 10 種主題與全域字型縮放）。
+class Mp3ToolboxApp extends StatefulWidget {
   const Mp3ToolboxApp({super.key});
 
   @override
+  State<Mp3ToolboxApp> createState() => _Mp3ToolboxAppState();
+}
+
+class _Mp3ToolboxAppState extends State<Mp3ToolboxApp> {
+  final SettingsService _settingsService = SettingsService();
+  AppSettings _settings = const AppSettings();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final loaded = await _settingsService.load();
+    BinaryLocator.customDirectory = loaded.customFfmpegDir;
+    if (!mounted) return;
+    setState(() => _settings = loaded);
+  }
+
+  Future<void> _updateSettings(AppSettings next) async {
+    BinaryLocator.customDirectory = next.customFfmpegDir;
+    setState(() => _settings = next);
+    await _settingsService.save(next);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = buildDarkStudioTheme();
-    return ShadApp(
-      title: '音律工坊 · SonicCraft',
-      debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      theme: theme,
-      darkTheme: theme,
-      home: const MainShell(),
+    final palette = resolveStudioTheme(_settings.themeId);
+    final theme = buildStudioTheme(palette);
+    return StudioThemeScope(
+      palette: palette,
+      child: ShadApp(
+        title: '音律工坊 · SonicCraft',
+        debugShowCheckedModeBanner: false,
+        themeMode: palette.isLight ? ThemeMode.light : ThemeMode.dark,
+        theme: theme,
+        darkTheme: theme,
+        builder: (context, child) {
+          final mq = MediaQuery.of(context);
+          return MediaQuery(
+            data: mq.copyWith(
+              textScaler: TextScaler.linear(_settings.textScaleFactor),
+            ),
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
+        home: MainShell(
+          settings: _settings,
+          onSettingsChanged: _updateSettings,
+        ),
+      ),
     );
   }
 }
 
-/// 三區主框架：無框頂部列 + 左側導覽欄（210px）+ 右側主工作區 + 底部可展開任務列。
+/// 主框架：無框頂部列 + 左側導覽欄（210px）+ 右側工作區 + 底部可展開任務列 + 系統匣。
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  const MainShell({
+    super.key,
+    required this.settings,
+    required this.onSettingsChanged,
+  });
+
+  final AppSettings settings;
+  final Future<void> Function(AppSettings next) onSettingsChanged;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -54,8 +113,18 @@ class _MainShellState extends State<MainShell> {
   late final FfprobeService _ffprobeService;
   late final TaskEngine _taskEngine;
   late final FfmpegService _ffmpegService;
+  late final TrayService _trayService;
 
-  ToolType _activeTool = ToolType.normalize;
+  ListenerId? _closeListenerId;
+  bool _quitting = false;
+
+  _AppPage _activePage = _AppPage.normalize;
+
+  // FFmpeg / FFprobe 環境狀態
+  FfmpegEnvironmentStatus? _envStatus;
+  bool _isCheckingEnv = false;
+  bool _isInstallingFfmpeg = false;
+  String? _installMessage;
 
   // 工具 1：音量平均化狀態
   final List<AudioFileItem> _normalizeItems = <AudioFileItem>[];
@@ -63,11 +132,18 @@ class _MainShellState extends State<MainShell> {
   double _targetLufs = -16.0;
   bool _overwriteOriginal = true;
   String? _normalizeOutputDir;
+  bool _normalizeFixText = false;
 
   // 工具 2：MP3 合併狀態
   final List<AudioFileItem> _mergeItems = <AudioFileItem>[];
   MergeSortMode _mergeSortMode = MergeSortMode.naturalName;
   bool _normalizeBeforeMerge = false;
+  bool _mergeFixText = false;
+
+  // 工具 3：編碼與繁簡修正狀態
+  final List<AudioFileItem> _textFixItems = <AudioFileItem>[];
+  final Map<String, TaskStatus> _textFixStatuses = <String, TaskStatus>{};
+  bool _textFixConvertS2T = false;
 
   // 共用任務執行狀態
   TaskSession? _activeSession;
@@ -78,6 +154,10 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
+    _normalizeFixText = widget.settings.autoConvertS2T;
+    _mergeFixText = widget.settings.autoConvertS2T;
+    _textFixConvertS2T = widget.settings.autoConvertS2T;
+
     _logService = LogService();
     _sessionService = SessionService(logService: _logService);
     _ffprobeService = FfprobeService(logService: _logService);
@@ -90,6 +170,11 @@ class _MainShellState extends State<MainShell> {
       ffprobeService: _ffprobeService,
       logService: _logService,
     );
+    _trayService = TrayService(
+      onShowWindow: _restoreFromTray,
+      onCancelTask: _cancelActiveTask,
+      onQuitApp: _quitFromTray,
+    );
 
     _logService.init().then((_) {
       _logService.info(
@@ -98,17 +183,160 @@ class _MainShellState extends State<MainShell> {
       );
     });
 
+    _trayService.init();
+    _installCloseListener();
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _detectFfmpegEnvironment();
       _checkUnfinishedTask();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings.autoConvertS2T != widget.settings.autoConvertS2T) {
+      setState(() {
+        _textFixConvertS2T = widget.settings.autoConvertS2T;
+        _normalizeFixText = widget.settings.autoConvertS2T;
+        _mergeFixText = widget.settings.autoConvertS2T;
+      });
+    }
+    if (oldWidget.settings.customFfmpegDir != widget.settings.customFfmpegDir) {
+      _detectFfmpegEnvironment();
+    }
   }
 
   @override
   void dispose() {
     _scanGeneration++;
     _taskEngine.cancel();
+    if (_closeListenerId != null) {
+      WindowManager.instance.getCurrent()?.removeListener(_closeListenerId!);
+    }
+    _trayService.dispose();
     _logService.dispose();
     super.dispose();
+  }
+
+  void _installCloseListener() {
+    if (!(Platform.isMacOS || Platform.isWindows || Platform.isLinux)) return;
+    final window = WindowManager.instance.getCurrent();
+    if (window == null) return;
+    _closeListenerId = window.addListener((event) {
+      if (event is WindowCloseRequestedEvent &&
+          widget.settings.minimizeToTrayOnClose &&
+          !_quitting &&
+          _trayService.isSupported) {
+        event.request.cancel();
+        window.hide();
+        _logService.info('SYSTEM', '已縮至系統匣，可在系統匣圖示查看進度');
+      }
+    });
+  }
+
+  void _minimizeToTray() {
+    final window = WindowManager.instance.getCurrent();
+    if (window == null) return;
+    if (_trayService.isSupported) {
+      window.hide();
+      _updateTrayStatus();
+      _logService.info('SYSTEM', '已縮至系統匣，點擊系統匣圖示可還原視窗');
+    } else {
+      window.minimize();
+    }
+  }
+
+  void _restoreFromTray() {
+    final window = WindowManager.instance.getCurrent();
+    if (window == null) return;
+    window.show();
+    window.focus();
+  }
+
+  void _quitFromTray() {
+    _quitting = true;
+    _taskEngine.cancel();
+    _trayService.dispose();
+    exit(0);
+  }
+
+  void _cancelActiveTask() {
+    _taskEngine.cancel();
+    _logService.warn('SYSTEM', '使用者已請求中止目前任務');
+  }
+
+  void _updateTrayStatus() {
+    final session = _activeSession;
+    final pct = session != null && session.totalCount > 0
+        ? (session.progress * 100).round()
+        : null;
+    _trayService.updateProgress(
+      statusText: _statusSummary.isNotEmpty
+          ? _statusSummary
+          : (_isRunning ? '執行中...' : '就緒'),
+      isRunning: _isRunning,
+      progressPercent: pct,
+    );
+  }
+
+  Future<void> _detectFfmpegEnvironment() async {
+    if (_isCheckingEnv) return;
+    setState(() => _isCheckingEnv = true);
+    final status = await BinaryLocator.detectEnvironment(
+      customDir: widget.settings.customFfmpegDir,
+    );
+    if (!mounted) return;
+    setState(() {
+      _envStatus = status;
+      _isCheckingEnv = false;
+    });
+
+    if (status.isReady) {
+      _logService.info(
+        'SYSTEM',
+        '已偵測到音訊引擎：${status.ffmpeg.versionLine ?? 'ffmpeg'} | ${status.ffprobe.versionLine ?? 'ffprobe'}',
+      );
+    } else {
+      _logService.warn(
+        'SYSTEM',
+        '尚未偵測到完整的 ffmpeg / ffprobe，請前往「設定」手動選取目錄或執行自動安裝。',
+      );
+    }
+  }
+
+  Future<void> _pickFfmpegDirectory() async {
+    final dirPath = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '選擇包含 ffmpeg / ffprobe 的資料夾',
+    );
+    if (dirPath == null || dirPath.isEmpty) return;
+    await widget.onSettingsChanged(
+      widget.settings.copyWith(customFfmpegDir: dirPath),
+    );
+  }
+
+  Future<void> _autoInstallFfmpeg() async {
+    if (_isInstallingFfmpeg) return;
+    setState(() {
+      _isInstallingFfmpeg = true;
+      _installMessage = '正在透過系統套件管理員安裝 FFmpeg...';
+    });
+
+    final result = await BinaryLocator.autoInstallFfmpeg(
+      onLog: (line) {
+        if (line.trim().isNotEmpty) _logService.info('INSTALL', line.trim());
+      },
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isInstallingFfmpeg = false;
+      _installMessage = result.message;
+    });
+
+    if (result.success) {
+      await _detectFfmpegEnvironment();
+    }
   }
 
   /// 啟動復原檢查：偵測 `task_session.json` 中是否殘留未完成任務，並彈出 `ShadDialog.alert`。
@@ -120,6 +348,7 @@ class _MainShellState extends State<MainShell> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) {
+        final palette = StudioThemeScope.of(context);
         return ShadDialog.alert(
           title: const Text('偵測到未完成的任務'),
           description: Padding(
@@ -131,7 +360,7 @@ class _MainShellState extends State<MainShell> {
               '系統已自動清理殘留的 .tmp.mp3 暫存檔並保護原始檔案，是否要繼續執行？',
               style: StudioTypography.tabular(
                 fontSize: 12.5,
-                color: StudioColors.textSecondary,
+                color: palette.textSecondary,
                 height: 1.5,
               ),
             ),
@@ -160,7 +389,6 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  /// 續傳未完成的 `TaskSession`（目前支援音量平均化批次續傳）。
   Future<void> _resumeUnfinishedSession(TaskSession session) async {
     if (session.toolType != ToolType.normalize) {
       await _sessionService.clear();
@@ -191,7 +419,7 @@ class _MainShellState extends State<MainShell> {
 
     if (!mounted) return;
     setState(() {
-      _activeTool = ToolType.normalize;
+      _activePage = _AppPage.normalize;
       _normalizeItems
         ..clear()
         ..addAll(restoredItems);
@@ -208,14 +436,17 @@ class _MainShellState extends State<MainShell> {
     await _executeNormalizeSession(session);
   }
 
-  /// 拖入或選取檔案／資料夾後：先立即渲染清單，再於背景分批掃描時長（`maxConcurrent = 4`）。
+  List<AudioFileItem> _listForTool(ToolType tool) => switch (tool) {
+    ToolType.normalize => _normalizeItems,
+    ToolType.merge => _mergeItems,
+    ToolType.textFix => _textFixItems,
+  };
+
   Future<void> _ingestPaths(List<String> rawPaths, ToolType targetTool) async {
     final mp3Paths = await PathUtils.collectMp3Files(rawPaths);
     if (mp3Paths.isEmpty || !mounted) return;
 
-    final targetList = targetTool == ToolType.normalize
-        ? _normalizeItems
-        : _mergeItems;
+    final targetList = _listForTool(targetTool);
     final existingCanonical = targetList
         .map((item) => p.canonicalize(item.path))
         .toSet();
@@ -245,8 +476,9 @@ class _MainShellState extends State<MainShell> {
       if (targetTool == ToolType.merge) {
         _applyMergeSort(_mergeSortMode);
       }
-      _statusSummary = '已載入 ${newlyAdded.length} 個 MP3，背景掃描時長中...';
+      _statusSummary = '已載入 ${newlyAdded.length} 個 MP3，背景掃描時長與標籤中...';
     });
+    _updateTrayStatus();
 
     _logService.info(
       targetTool.logTag,
@@ -255,7 +487,6 @@ class _MainShellState extends State<MainShell> {
     unawaited(_scanDurationsInBackground(newlyAdded, targetTool));
   }
 
-  /// 背景分批掃描音訊時長與格式（`maxConcurrent = 4`）。
   Future<void> _scanDurationsInBackground(
     List<AudioFileItem> batch,
     ToolType targetTool,
@@ -267,9 +498,7 @@ class _MainShellState extends State<MainShell> {
       isCancelled: () => !mounted || generation != _scanGeneration,
       onItemUpdated: (updated) {
         if (!mounted || generation != _scanGeneration) return;
-        final list = targetTool == ToolType.normalize
-            ? _normalizeItems
-            : _mergeItems;
+        final list = _listForTool(targetTool);
         final idx = list.indexWhere((e) => e.id == updated.id);
         if (idx == -1) return;
         setState(() {
@@ -280,9 +509,8 @@ class _MainShellState extends State<MainShell> {
 
     if (!mounted || generation != _scanGeneration) return;
     if (!_isRunning) {
-      setState(() {
-        _statusSummary = '音訊資訊掃描完成';
-      });
+      setState(() => _statusSummary = '音訊與標籤資訊掃描完成');
+      _updateTrayStatus();
     }
   }
 
@@ -293,8 +521,7 @@ class _MainShellState extends State<MainShell> {
       allowMultiple: true,
     );
     if (result == null) return;
-    final paths = result.paths.whereType<String>().toList();
-    await _ingestPaths(paths, targetTool);
+    await _ingestPaths(result.paths.whereType<String>().toList(), targetTool);
   }
 
   Future<void> _pickFolder(ToolType targetTool) async {
@@ -334,7 +561,21 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
-  /// 啟動工具 1：批次音量平均化任務。
+  Map<String, String> _computeTagFixes(
+    Map<String, String> tags, {
+    required bool convertS2T,
+  }) {
+    final updates = <String, String>{};
+    for (final entry in tags.entries) {
+      final res = TextEncodingFixer.analyzeText(
+        entry.value,
+        convertS2T: convertS2T,
+      );
+      if (res.changed) updates[entry.key] = res.fixed;
+    }
+    return updates;
+  }
+
   Future<void> _startNormalize() async {
     if (_isRunning || _normalizeItems.isEmpty) return;
     if (!_overwriteOriginal &&
@@ -344,9 +585,15 @@ class _MainShellState extends State<MainShell> {
 
     final now = DateTime.now();
     final taskItems = _normalizeItems.map((item) {
+      final targetName = _normalizeFixText
+          ? TextEncodingFixer.analyzeText(
+              item.fileName,
+              convertS2T: widget.settings.autoConvertS2T,
+            ).fixed
+          : item.fileName;
       final outPath = _overwriteOriginal
           ? item.path
-          : PathUtils.buildOutputPathInDir(item.path, _normalizeOutputDir!);
+          : p.join(_normalizeOutputDir!, targetName);
       final tempPath = _overwriteOriginal
           ? PathUtils.buildTempMp3Path(outPath)
           : null;
@@ -371,6 +618,8 @@ class _MainShellState extends State<MainShell> {
         'targetLufs': _targetLufs,
         'overwriteOriginal': _overwriteOriginal,
         'outputDir': _normalizeOutputDir,
+        'fixEncodingAndTags': _normalizeFixText,
+        'autoConvertS2T': widget.settings.autoConvertS2T,
       },
     );
 
@@ -380,6 +629,12 @@ class _MainShellState extends State<MainShell> {
   Future<void> _executeNormalizeSession(TaskSession session) async {
     final targetLufs =
         (session.options['targetLufs'] as num?)?.toDouble() ?? _targetLufs;
+    final fixText = session.options['fixEncodingAndTags'] as bool? ?? false;
+    final convertS2T =
+        session.options['autoConvertS2T'] as bool? ??
+        widget.settings.autoConvertS2T;
+    final overwrite =
+        session.options['overwriteOriginal'] as bool? ?? _overwriteOriginal;
 
     setState(() {
       _isRunning = true;
@@ -389,6 +644,7 @@ class _MainShellState extends State<MainShell> {
         _normalizeStatuses[item.id] = item.status;
       }
     });
+    _updateTrayStatus();
 
     try {
       final finished = await _taskEngine.runSession(
@@ -404,15 +660,54 @@ class _MainShellState extends State<MainShell> {
                 '音量平均化：已完成 ${updated.completedCount}/${updated.totalCount}'
                 '${updated.failedCount > 0 ? '（失敗 ${updated.failedCount}）' : ''}';
           });
+          _updateTrayStatus();
         },
         executor: (item, isCancelled, registerProcess) async {
+          Map<String, String>? overrideTags;
+          if (fixText) {
+            final srcItem = _normalizeItems
+                .where((e) => e.id == item.id)
+                .firstOrNull;
+            final tags =
+                srcItem?.tags ??
+                (await _ffprobeService.probeAudioInfo(item.sourcePath)).tags;
+            final fixes = _computeTagFixes(tags, convertS2T: convertS2T);
+            if (fixes.isNotEmpty) overrideTags = fixes;
+          }
+
           await _ffmpegService.normalizeFile(
             inputPath: item.sourcePath,
             outputPath: item.outputPath,
             targetLufs: targetLufs,
+            overrideTags: overrideTags,
             isCancelled: isCancelled,
             onProcessStarted: registerProcess,
           );
+
+          // 覆蓋原檔且啟用編碼/繁簡修正時，安全更新檔名。
+          if (fixText && overwrite && !isCancelled()) {
+            final fixedName = TextEncodingFixer.analyzeText(
+              p.basename(item.outputPath),
+              convertS2T: convertS2T,
+            ).fixed;
+            if (fixedName != p.basename(item.outputPath)) {
+              final renamedPath = await PathUtils.safeRenameFile(
+                sourcePath: item.outputPath,
+                newFileName: fixedName,
+              );
+              if (mounted) {
+                final idx = _normalizeItems.indexWhere((e) => e.id == item.id);
+                if (idx != -1) {
+                  setState(() {
+                    _normalizeItems[idx] = _normalizeItems[idx].copyWith(
+                      path: renamedPath,
+                      fileName: p.basename(renamedPath),
+                    );
+                  });
+                }
+              }
+            }
+          }
         },
       );
 
@@ -421,14 +716,12 @@ class _MainShellState extends State<MainShell> {
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isRunning = false;
-        });
+        setState(() => _isRunning = false);
+        _updateTrayStatus();
       }
     }
   }
 
-  /// 啟動工具 2：MP3 合併與時間紀錄檔（`.txt`）輸出。
   Future<void> _startMerge() async {
     if (_isRunning || _mergeItems.length < 2) return;
 
@@ -443,6 +736,17 @@ class _MainShellState extends State<MainShell> {
     final outputMp3Path = savePath.toLowerCase().endsWith('.mp3')
         ? savePath
         : '$savePath.mp3';
+
+    final chapterTitles = _mergeFixText
+        ? _mergeItems
+              .map(
+                (item) => TextEncodingFixer.analyzeText(
+                  item.baseNameWithoutExtension,
+                  convertS2T: widget.settings.autoConvertS2T,
+                ).fixed,
+              )
+              .toList()
+        : null;
 
     final now = DateTime.now();
     final session = TaskSession(
@@ -463,6 +767,7 @@ class _MainShellState extends State<MainShell> {
       options: <String, dynamic>{
         'normalizeBeforeMerge': _normalizeBeforeMerge,
         'outputMp3Path': outputMp3Path,
+        'fixEncodingAndTags': _mergeFixText,
       },
     );
 
@@ -471,6 +776,7 @@ class _MainShellState extends State<MainShell> {
       _activeSession = session;
       _statusSummary = '準備合併 ${_mergeItems.length} 個 MP3 檔案...';
     });
+    _updateTrayStatus();
 
     try {
       final finished = await _taskEngine.runSession(
@@ -478,17 +784,20 @@ class _MainShellState extends State<MainShell> {
         onSessionUpdated: (updated) {
           if (!mounted) return;
           setState(() => _activeSession = updated);
+          _updateTrayStatus();
         },
         executor: (item, isCancelled, _) async {
           final result = await _ffmpegService.mergeFiles(
             items: List<AudioFileItem>.from(_mergeItems),
             outputMp3Path: outputMp3Path,
+            chapterTitles: chapterTitles,
             normalizeBeforeMerge: _normalizeBeforeMerge,
             targetLufs: _targetLufs,
             isCancelled: isCancelled,
             onProgress: (msg) {
               if (!mounted) return;
               setState(() => _statusSummary = msg);
+              _updateTrayStatus();
             },
           );
           if (mounted) {
@@ -496,6 +805,7 @@ class _MainShellState extends State<MainShell> {
               _statusSummary =
                   '合併完成：${p.basename(result.outputAudioPath)} + ${p.basename(result.chapterTxtPath)}';
             });
+            _updateTrayStatus();
           }
         },
       );
@@ -506,27 +816,160 @@ class _MainShellState extends State<MainShell> {
     } finally {
       if (mounted) {
         setState(() => _isRunning = false);
+        _updateTrayStatus();
       }
     }
   }
 
+  /// 啟動獨立工具 3：編碼與繁簡修正（標籤重寫 + 檔名安全重新命名）。
+  Future<void> _startTextFix() async {
+    if (_isRunning || _textFixItems.isEmpty) return;
+
+    final targets = _textFixItems
+        .map(
+          (item) =>
+              ItemTextFixPreview.analyze(item, convertS2T: _textFixConvertS2T),
+        )
+        .where((preview) => preview.needsFix)
+        .toList();
+
+    if (targets.isEmpty) return;
+
+    final now = DateTime.now();
+    final session = TaskSession(
+      id: 'textfix_${now.millisecondsSinceEpoch}',
+      toolType: ToolType.textFix,
+      status: SessionStatus.running,
+      createdAt: now,
+      updatedAt: now,
+      items: targets
+          .map(
+            (preview) => TaskItem(
+              id: preview.item.id,
+              sourcePath: preview.item.path,
+              outputPath: preview.item.path,
+              tempPath: PathUtils.buildTempMp3Path(preview.item.path),
+              status: TaskStatus.pending,
+            ),
+          )
+          .toList(),
+      options: <String, dynamic>{'convertS2T': _textFixConvertS2T},
+    );
+
+    final previewById = <String, ItemTextFixPreview>{
+      for (final p in targets) p.item.id: p,
+    };
+
+    setState(() {
+      _isRunning = true;
+      _activeSession = session;
+      _statusSummary = '編碼與繁簡修正執行中（${targets.length} 個檔案）...';
+      for (final t in targets) {
+        _textFixStatuses[t.item.id] = TaskStatus.pending;
+      }
+    });
+    _updateTrayStatus();
+
+    try {
+      final finished = await _taskEngine.runSession(
+        session: session,
+        onSessionUpdated: (updated) {
+          if (!mounted) return;
+          setState(() {
+            _activeSession = updated;
+            for (final item in updated.items) {
+              _textFixStatuses[item.id] = item.status;
+            }
+            _statusSummary =
+                '編碼與繁簡修正：已完成 ${updated.completedCount}/${updated.totalCount}'
+                '${updated.failedCount > 0 ? '（失敗 ${updated.failedCount}）' : ''}';
+          });
+          _updateTrayStatus();
+        },
+        executor: (item, isCancelled, registerProcess) async {
+          final preview = previewById[item.id];
+          if (preview == null) return;
+
+          if (preview.changedTags.isNotEmpty) {
+            final overrideTags = preview.changedTags.map(
+              (k, v) => MapEntry(k, v.fixed),
+            );
+            await _ffmpegService.rewriteMetadata(
+              inputPath: item.sourcePath,
+              overrideTags: overrideTags,
+              isCancelled: isCancelled,
+              onProcessStarted: registerProcess,
+            );
+          }
+
+          var finalPath = item.sourcePath;
+          if (preview.fileNameResult.changed && !isCancelled()) {
+            finalPath = await PathUtils.safeRenameFile(
+              sourcePath: item.sourcePath,
+              newFileName: preview.fileNameResult.fixed,
+            );
+          }
+
+          if (mounted) {
+            final idx = _textFixItems.indexWhere((e) => e.id == item.id);
+            if (idx != -1) {
+              final updatedTags = Map<String, String>.from(
+                _textFixItems[idx].tags,
+              );
+              for (final entry in preview.changedTags.entries) {
+                updatedTags[entry.key] = entry.value.fixed;
+              }
+              setState(() {
+                _textFixItems[idx] = _textFixItems[idx].copyWith(
+                  path: finalPath,
+                  fileName: p.basename(finalPath),
+                  tags: updatedTags,
+                );
+              });
+            }
+          }
+        },
+      );
+
+      if (finished.status == SessionStatus.completed) {
+        await _sessionService.clear();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isRunning = false);
+        _updateTrayStatus();
+      }
+    }
+  }
+
+  void _openMp3Info(AudioFileItem item) {
+    showMp3InfoDialog(
+      context,
+      item,
+      autoConvertS2T: widget.settings.autoConvertS2T,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final palette = StudioThemeScope.of(context);
+    final pageIndex = _activePage.index;
+
     return Container(
-      color: StudioColors.workspaceBg,
+      color: palette.workspaceBg,
       child: Column(
         children: [
-          _buildTitleBar(),
+          _buildTitleBar(palette),
           Expanded(
             child: Row(
               children: [
-                _buildSidebar(),
+                _buildSidebar(palette),
                 Expanded(
                   child: Column(
                     children: [
                       Expanded(
                         child: IndexedStack(
-                          index: _activeTool == ToolType.normalize ? 0 : 1,
+                          index: pageIndex,
                           children: [
                             NormalizeView(
                               items: _normalizeItems,
@@ -534,6 +977,7 @@ class _MainShellState extends State<MainShell> {
                               targetLufs: _targetLufs,
                               overwriteOriginal: _overwriteOriginal,
                               outputDir: _normalizeOutputDir,
+                              fixEncodingAndTags: _normalizeFixText,
                               isRunning: _isRunning,
                               onFilesDropped: (paths) =>
                                   _ingestPaths(paths, ToolType.normalize),
@@ -554,10 +998,13 @@ class _MainShellState extends State<MainShell> {
                                   _normalizeStatuses.remove(id);
                                 });
                               },
+                              onItemTap: _openMp3Info,
                               onTargetLufsChanged: (value) =>
                                   setState(() => _targetLufs = value),
                               onOverwriteChanged: (value) =>
                                   setState(() => _overwriteOriginal = value),
+                              onFixEncodingAndTagsChanged: (value) =>
+                                  setState(() => _normalizeFixText = value),
                               onPickOutputDir: _pickNormalizeOutputDir,
                               onStart: _startNormalize,
                             ),
@@ -565,6 +1012,7 @@ class _MainShellState extends State<MainShell> {
                               items: _mergeItems,
                               sortMode: _mergeSortMode,
                               normalizeBeforeMerge: _normalizeBeforeMerge,
+                              fixEncodingAndTags: _mergeFixText,
                               isRunning: _isRunning,
                               onFilesDropped: (paths) =>
                                   _ingestPaths(paths, ToolType.merge),
@@ -578,6 +1026,7 @@ class _MainShellState extends State<MainShell> {
                                   _mergeItems.removeWhere((e) => e.id == id);
                                 });
                               },
+                              onItemTap: _openMp3Info,
                               onReorder: (oldIndex, newIndex) {
                                 setState(() {
                                   final moved = _mergeItems.removeAt(oldIndex);
@@ -589,7 +1038,55 @@ class _MainShellState extends State<MainShell> {
                               },
                               onNormalizeBeforeMergeChanged: (value) =>
                                   setState(() => _normalizeBeforeMerge = value),
+                              onFixEncodingAndTagsChanged: (value) =>
+                                  setState(() => _mergeFixText = value),
                               onStart: _startMerge,
+                            ),
+                            TextFixView(
+                              items: _textFixItems,
+                              itemStatuses: _textFixStatuses,
+                              convertS2T: _textFixConvertS2T,
+                              isRunning: _isRunning,
+                              onFilesDropped: (paths) =>
+                                  _ingestPaths(paths, ToolType.textFix),
+                              onPickFiles: () => _pickFiles(ToolType.textFix),
+                              onPickFolder: () => _pickFolder(ToolType.textFix),
+                              onClearAll: () {
+                                setState(() {
+                                  _textFixItems.clear();
+                                  _textFixStatuses.clear();
+                                });
+                              },
+                              onRemoveItem: (id) {
+                                setState(() {
+                                  _textFixItems.removeWhere((e) => e.id == id);
+                                  _textFixStatuses.remove(id);
+                                });
+                              },
+                              onItemTap: _openMp3Info,
+                              onConvertS2TChanged: (value) =>
+                                  setState(() => _textFixConvertS2T = value),
+                              onStart: _startTextFix,
+                            ),
+                            SettingsView(
+                              settings: widget.settings,
+                              envStatus: _envStatus,
+                              isCheckingEnv: _isCheckingEnv,
+                              isInstallingFfmpeg: _isInstallingFfmpeg,
+                              installMessage: _installMessage,
+                              onSettingsChanged: (next) {
+                                widget.onSettingsChanged(next);
+                              },
+                              onRecheckFfmpeg: _detectFfmpegEnvironment,
+                              onPickFfmpegDir: _pickFfmpegDirectory,
+                              onClearFfmpegDir: () {
+                                widget.onSettingsChanged(
+                                  widget.settings.copyWith(
+                                    clearCustomFfmpegDir: true,
+                                  ),
+                                );
+                              },
+                              onAutoInstallFfmpeg: _autoInstallFfmpeg,
                             ),
                           ],
                         ),
@@ -599,10 +1096,7 @@ class _MainShellState extends State<MainShell> {
                         activeSession: _activeSession,
                         isRunning: _isRunning,
                         statusSummary: _statusSummary,
-                        onCancelTask: () {
-                          _taskEngine.cancel();
-                          _logService.warn('SYSTEM', '使用者已請求中止目前任務');
-                        },
+                        onCancelTask: _cancelActiveTask,
                       ),
                     ],
                   ),
@@ -615,22 +1109,19 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  /// 無框頂部列（固定高度 38px，macOS 保留左側 68px 給系統紅黃綠按鈕）。
-  Widget _buildTitleBar() {
+  Widget _buildTitleBar(StudioPalette palette) {
     return DragToMoveArea(
       child: Container(
         height: 38,
-        decoration: const BoxDecoration(
-          color: StudioColors.chromeBg,
-          border: Border(
-            bottom: BorderSide(color: StudioColors.border, width: 1),
-          ),
+        decoration: BoxDecoration(
+          color: palette.chromeBg,
+          border: Border(bottom: BorderSide(color: palette.border, width: 1)),
         ),
         child: Row(
           children: [
             if (Platform.isMacOS) const SizedBox(width: 68),
             const SizedBox(width: 12),
-            const Icon(LucideIcons.disc3, size: 14, color: StudioColors.accent),
+            Icon(LucideIcons.disc3, size: 14, color: palette.accent),
             const SizedBox(width: 8),
             Text(
               '音律工坊',
@@ -638,7 +1129,7 @@ class _MainShellState extends State<MainShell> {
                 fontFamily: StudioTypography.defaultFontFamily,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
-                color: StudioColors.textPrimary,
+                color: palette.textPrimary,
               ),
             ),
             const SizedBox(width: 8),
@@ -647,17 +1138,28 @@ class _MainShellState extends State<MainShell> {
               style: TextStyle(
                 fontFamily: StudioTypography.defaultFontFamily,
                 fontSize: 11,
-                color: StudioColors.textMuted,
+                color: palette.textMuted,
               ),
             ),
             const Spacer(),
+            // 縮至系統匣按鈕
+            _WindowControlButton(
+              palette: palette,
+              icon: LucideIcons.panelBottomClose,
+              tooltip: '縮至系統匣',
+              onTap: _minimizeToTray,
+            ),
             if (!Platform.isMacOS) ...[
               _WindowControlButton(
+                palette: palette,
                 icon: LucideIcons.minus,
+                tooltip: '最小化',
                 onTap: () => WindowManager.instance.getCurrent()?.minimize(),
               ),
               _WindowControlButton(
+                palette: palette,
                 icon: LucideIcons.square,
+                tooltip: '最大化 / 還原',
                 onTap: () {
                   final window = WindowManager.instance.getCurrent();
                   if (window == null) return;
@@ -669,9 +1171,18 @@ class _MainShellState extends State<MainShell> {
                 },
               ),
               _WindowControlButton(
+                palette: palette,
                 icon: LucideIcons.x,
+                tooltip: '關閉',
                 isClose: true,
-                onTap: () => WindowManager.instance.getCurrent()?.close(),
+                onTap: () {
+                  if (widget.settings.minimizeToTrayOnClose &&
+                      _trayService.isSupported) {
+                    _minimizeToTray();
+                  } else {
+                    WindowManager.instance.getCurrent()?.close();
+                  }
+                },
               ),
             ],
           ],
@@ -680,36 +1191,47 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  /// 左側導覽欄（固定寬度 210px）。
-  Widget _buildSidebar() {
+  Widget _buildSidebar(StudioPalette palette) {
+    final ffmpegMissing = _envStatus != null && !_envStatus!.isReady;
+
     return Container(
       width: 210,
-      decoration: const BoxDecoration(
-        color: StudioColors.chromeBg,
-        border: Border(right: BorderSide(color: StudioColors.border, width: 1)),
+      decoration: BoxDecoration(
+        color: palette.chromeBg,
+        border: Border(right: BorderSide(color: palette.border, width: 1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 14),
-          _buildSidebarGroupTitle('核心工具'),
+          _buildSidebarGroupTitle(palette, '核心工具'),
           const SizedBox(height: 4),
           _buildNavItem(
+            palette: palette,
             icon: LucideIcons.audioLines,
             label: '音量平均化',
-            selected: _activeTool == ToolType.normalize,
-            onTap: () => setState(() => _activeTool = ToolType.normalize),
+            selected: _activePage == _AppPage.normalize,
+            onTap: () => setState(() => _activePage = _AppPage.normalize),
           ),
           _buildNavItem(
+            palette: palette,
             icon: LucideIcons.listMusic,
             label: 'MP3 合併',
-            selected: _activeTool == ToolType.merge,
-            onTap: () => setState(() => _activeTool = ToolType.merge),
+            selected: _activePage == _AppPage.merge,
+            onTap: () => setState(() => _activePage = _AppPage.merge),
+          ),
+          _buildNavItem(
+            palette: palette,
+            icon: LucideIcons.languages,
+            label: '編碼與繁簡修正',
+            selected: _activePage == _AppPage.textFix,
+            onTap: () => setState(() => _activePage = _AppPage.textFix),
           ),
           const SizedBox(height: 20),
-          _buildSidebarGroupTitle('擴充工具'),
+          _buildSidebarGroupTitle(palette, '擴充工具'),
           const SizedBox(height: 4),
           _buildNavItem(
+            palette: palette,
             icon: LucideIcons.clapperboard,
             label: '影片抽音訊',
             selected: false,
@@ -717,6 +1239,7 @@ class _MainShellState extends State<MainShell> {
             badgeText: '預留',
           ),
           _buildNavItem(
+            palette: palette,
             icon: LucideIcons.sparkles,
             label: '簡易降噪',
             selected: false,
@@ -724,28 +1247,33 @@ class _MainShellState extends State<MainShell> {
             badgeText: '預留',
           ),
           const Spacer(),
+          _buildNavItem(
+            palette: palette,
+            icon: LucideIcons.settings,
+            label: '設定',
+            selected: _activePage == _AppPage.settings,
+            badgeText: ffmpegMissing ? '缺 FFmpeg' : null,
+            badgeColor: ffmpegMissing ? palette.danger : null,
+            onTap: () => setState(() => _activePage = _AppPage.settings),
+          ),
           Container(
             margin: const EdgeInsets.all(12),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: StudioColors.surfaceBg,
+              color: palette.surfaceBg,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: StudioColors.border, width: 1),
+              border: Border.all(color: palette.border, width: 1),
             ),
             child: Row(
               children: [
-                const Icon(
-                  LucideIcons.cpu,
-                  size: 13,
-                  color: StudioColors.textMuted,
-                ),
+                Icon(LucideIcons.cpu, size: 13, color: palette.textMuted),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     '併發上限：${_taskEngine.maxConcurrent} 核心',
                     style: StudioTypography.tabular(
                       fontSize: 11.5,
-                      color: StudioColors.textSecondary,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ),
@@ -757,7 +1285,7 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Widget _buildSidebarGroupTitle(String title) {
+  Widget _buildSidebarGroupTitle(StudioPalette palette, String title) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Text(
@@ -766,7 +1294,7 @@ class _MainShellState extends State<MainShell> {
           fontFamily: StudioTypography.defaultFontFamily,
           fontSize: 11,
           fontWeight: FontWeight.w500,
-          color: StudioColors.textMuted,
+          color: palette.textMuted,
           letterSpacing: 0.4,
         ),
       ),
@@ -774,11 +1302,13 @@ class _MainShellState extends State<MainShell> {
   }
 
   Widget _buildNavItem({
+    required StudioPalette palette,
     required IconData icon,
     required String label,
     required bool selected,
     bool disabled = false,
     String? badgeText,
+    Color? badgeColor,
     VoidCallback? onTap,
   }) {
     return GestureDetector(
@@ -789,19 +1319,16 @@ class _MainShellState extends State<MainShell> {
           height: 36,
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
           decoration: BoxDecoration(
-            color: selected ? StudioColors.hoverBg : const Color(0x00000000),
+            color: selected ? palette.hoverBg : const Color(0x00000000),
             borderRadius: BorderRadius.circular(5),
           ),
           child: Row(
             children: [
-              // 選中項目左側 3px #3B82F6 細條
               Container(
                 width: 3,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: selected
-                      ? StudioColors.accent
-                      : const Color(0x00000000),
+                  color: selected ? palette.accent : const Color(0x00000000),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -810,24 +1337,24 @@ class _MainShellState extends State<MainShell> {
                 icon,
                 size: 15,
                 color: disabled
-                    ? StudioColors.textMuted
-                    : (selected
-                          ? StudioColors.accent
-                          : StudioColors.textSecondary),
+                    ? palette.textMuted
+                    : (selected ? palette.accent : palette.textSecondary),
               ),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
                   label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: StudioTypography.defaultFontFamily,
                     fontSize: 12.5,
                     fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                     color: disabled
-                        ? StudioColors.textMuted
+                        ? palette.textMuted
                         : (selected
-                              ? StudioColors.textPrimary
-                              : StudioColors.textSecondary),
+                              ? palette.textPrimary
+                              : palette.textSecondary),
                   ),
                 ),
               ),
@@ -839,16 +1366,19 @@ class _MainShellState extends State<MainShell> {
                     vertical: 1,
                   ),
                   decoration: BoxDecoration(
-                    color: StudioColors.surfaceBg,
+                    color: palette.surfaceBg,
                     borderRadius: BorderRadius.circular(3),
-                    border: Border.all(color: StudioColors.border, width: 1),
+                    border: Border.all(
+                      color: badgeColor ?? palette.border,
+                      width: 1,
+                    ),
                   ),
                   child: Text(
                     badgeText,
                     style: TextStyle(
                       fontFamily: StudioTypography.defaultFontFamily,
                       fontSize: 10,
-                      color: StudioColors.textMuted,
+                      color: badgeColor ?? palette.textMuted,
                     ),
                   ),
                 ),
@@ -862,13 +1392,17 @@ class _MainShellState extends State<MainShell> {
 
 class _WindowControlButton extends StatefulWidget {
   const _WindowControlButton({
+    required this.palette,
     required this.icon,
     required this.onTap,
+    this.tooltip,
     this.isClose = false,
   });
 
+  final StudioPalette palette;
   final IconData icon;
   final VoidCallback onTap;
+  final String? tooltip;
   final bool isClose;
 
   @override
@@ -881,25 +1415,29 @@ class _WindowControlButtonState extends State<_WindowControlButton> {
   @override
   Widget build(BuildContext context) {
     final bg = _hovered
-        ? (widget.isClose ? StudioColors.danger : StudioColors.hoverBg)
+        ? (widget.isClose ? widget.palette.danger : widget.palette.hoverBg)
         : const Color(0x00000000);
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: Container(
-          width: 42,
-          height: 38,
-          color: bg,
-          alignment: Alignment.center,
-          child: Icon(
-            widget.icon,
-            size: 13,
-            color: _hovered && widget.isClose
-                ? StudioColors.textPrimary
-                : StudioColors.textSecondary,
+    return Semantics(
+      label: widget.tooltip,
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: Container(
+            width: 40,
+            height: 38,
+            color: bg,
+            alignment: Alignment.center,
+            child: Icon(
+              widget.icon,
+              size: 13,
+              color: _hovered && widget.isClose
+                  ? const Color(0xFFFFFFFF)
+                  : widget.palette.textSecondary,
+            ),
           ),
         ),
       ),

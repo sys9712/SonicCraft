@@ -1,13 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chinese_codec/chinese_codec.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mp3_toolbox/app/theme.dart';
+import 'package:mp3_toolbox/core/models/app_settings.dart';
 import 'package:mp3_toolbox/core/models/task_session.dart';
 import 'package:mp3_toolbox/core/services/binary_locator.dart';
 import 'package:mp3_toolbox/core/services/ffmpeg_service.dart';
 import 'package:mp3_toolbox/core/services/session_service.dart';
 import 'package:mp3_toolbox/core/utils/natural_sort.dart';
 import 'package:mp3_toolbox/core/utils/path_utils.dart';
+import 'package:mp3_toolbox/core/utils/text_encoding_fixer.dart';
 import 'package:mp3_toolbox/core/utils/time_formatter.dart';
 import 'package:path/path.dart' as p;
 
@@ -22,7 +26,6 @@ void main() {
 
   group('TimeFormatter & Chapter Timeline', () {
     test('accumulates integer milliseconds without rounding drift', () {
-      // 每個片段 1.4 秒，3 個片段合計 4.2 秒（若各自四捨五入會錯算成 3 秒）
       final timeline = FfmpegService.buildChapterTimeline(const [
         (title: '01_開場', durationMs: 1400),
         (title: '02_主題分享', durationMs: 1400),
@@ -45,12 +48,14 @@ void main() {
         inputPath: '/music/test.mp3',
         outputPath: '/music/test.tmp.mp3',
         loudnormFilter: 'loudnorm=I=-16.0:TP=-1.5:LRA=11.0',
+        overrideTags: const <String, String>{'title': '測試歌曲'},
       );
 
       expect(args, containsAllInOrder(<String>['-map_metadata', '0']));
       expect(args, containsAllInOrder(<String>['-map', '0:a:0']));
       expect(args, containsAllInOrder(<String>['-map', '0:v?']));
       expect(args, containsAllInOrder(<String>['-c:v', 'copy']));
+      expect(args, containsAllInOrder(<String>['-metadata', 'title=測試歌曲']));
     });
 
     test('concat list escapes single quotes and encodes UTF-8 without BOM', () {
@@ -63,7 +68,6 @@ void main() {
       expect(content, contains("file '/music/02_主題.mp3'"));
 
       final bytes = utf8.encode(content);
-      // 確認沒有 UTF-8 BOM (0xEF 0xBB 0xBF)
       expect(
         bytes.length >= 3 &&
             bytes[0] == 0xEF &&
@@ -99,6 +103,105 @@ void main() {
       );
       expect(posix.executable, 'nice');
       expect(posix.arguments, <String>['-n', '10', 'ffmpeg', '-version']);
+    });
+  });
+
+  group('TextEncodingFixer & S2T', () {
+    test('detects and repairs Big5/GBK mojibake misread as Latin-1', () {
+      final gbkMojibake = latin1.decode(gbk.encode('音乐专辑测试'));
+      final gbkRes = TextEncodingFixer.analyzeText(
+        gbkMojibake,
+        convertS2T: true,
+      );
+      expect(gbkRes.encodingRepaired, isTrue);
+      expect(gbkRes.detectedEncoding, 'GBK');
+      expect(gbkRes.hasSimplified, isTrue);
+      expect(gbkRes.simplifiedConverted, isTrue);
+      expect(gbkRes.fixed, '音樂專輯測試');
+
+      final big5Mojibake = latin1.decode(big5.encode('音樂專輯測試'));
+      final big5Res = TextEncodingFixer.analyzeText(
+        big5Mojibake,
+        convertS2T: true,
+      );
+      expect(big5Res.encodingRepaired, isTrue);
+      expect(big5Res.detectedEncoding, 'Big5');
+      expect(big5Res.hasSimplified, isFalse);
+      expect(big5Res.fixed, '音樂專輯測試');
+    });
+
+    test('does not false-positive on valid Traditional Taiwanese titles', () {
+      final res = TextEncodingFixer.analyzeText('台灣皇后白雲裡面', convertS2T: true);
+      expect(res.encodingRepaired, isFalse);
+      expect(res.hasSimplified, isFalse);
+      expect(res.changed, isFalse);
+      expect(res.fixed, '台灣皇后白雲裡面');
+    });
+
+    test('respects convertS2T flag for Simplified UTF-8 text', () {
+      final off = TextEncodingFixer.analyzeText(
+        '我的音乐标签.mp3',
+        convertS2T: false,
+      );
+      expect(off.hasSimplified, isTrue);
+      expect(off.changed, isFalse);
+
+      final on = TextEncodingFixer.analyzeText('我的音乐标签.mp3', convertS2T: true);
+      expect(on.simplifiedConverted, isTrue);
+      expect(on.fixed, '我的音樂標籤.mp3');
+    });
+  });
+
+  group('Settings & Themes', () {
+    test(
+      'provides 10 distinct themes and persists AppSettings atomically',
+      () async {
+        expect(kStudioThemes.length, 10);
+        expect(kStudioThemes.map((t) => t.id).toSet().length, 10);
+
+        final tempDir = await Directory.systemTemp.createTemp('sc_settings_');
+        try {
+          final service = SettingsService(baseDirectory: tempDir);
+          const input = AppSettings(
+            themeId: 'nord_frost',
+            uiFontSize: 15.0,
+            customFfmpegDir: '/opt/ffmpeg/bin',
+            autoConvertS2T: true,
+            minimizeToTrayOnClose: true,
+          );
+          await service.save(input);
+          final loaded = await service.load();
+          expect(loaded.themeId, 'nord_frost');
+          expect(loaded.uiFontSize, 15.0);
+          expect(loaded.customFfmpegDir, '/opt/ffmpeg/bin');
+          expect(loaded.autoConvertS2T, isTrue);
+          expect(loaded.minimizeToTrayOnClose, isTrue);
+        } finally {
+          await tempDir.delete(recursive: true);
+        }
+      },
+    );
+  });
+
+  group('PathUtils safeRenameFile', () {
+    test('avoids overwriting existing file on rename collision', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sc_rename_');
+      try {
+        final a = File(p.join(tempDir.path, 'a.mp3'));
+        final b = File(p.join(tempDir.path, 'b.mp3'));
+        await a.writeAsString('A');
+        await b.writeAsString('B');
+
+        final renamed = await PathUtils.safeRenameFile(
+          sourcePath: a.path,
+          newFileName: 'b.mp3',
+        );
+        expect(p.basename(renamed), 'b (1).mp3');
+        expect(await b.readAsString(), 'B');
+        expect(await File(renamed).readAsString(), 'A');
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
     });
   });
 

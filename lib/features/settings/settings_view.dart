@@ -1,0 +1,542 @@
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+
+import '../../app/theme.dart';
+import '../../core/models/app_settings.dart';
+import '../../core/services/binary_locator.dart';
+
+/// 系統設定頁：FFmpeg/FFprobe 偵測與安裝、10 種主題切換、字型大小、繁簡與系統匣設定。
+class SettingsView extends StatelessWidget {
+  const SettingsView({
+    super.key,
+    required this.settings,
+    required this.envStatus,
+    required this.isCheckingEnv,
+    required this.isInstallingFfmpeg,
+    required this.installMessage,
+    required this.onSettingsChanged,
+    required this.onRecheckFfmpeg,
+    required this.onPickFfmpegDir,
+    required this.onClearFfmpegDir,
+    required this.onAutoInstallFfmpeg,
+  });
+
+  final AppSettings settings;
+  final FfmpegEnvironmentStatus? envStatus;
+  final bool isCheckingEnv;
+  final bool isInstallingFfmpeg;
+  final String? installMessage;
+
+  final ValueChanged<AppSettings> onSettingsChanged;
+  final VoidCallback onRecheckFfmpeg;
+  final VoidCallback onPickFfmpegDir;
+  final VoidCallback onClearFfmpegDir;
+  final VoidCallback onAutoInstallFfmpeg;
+
+  static const List<double> _fontSizePresets = <double>[
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioThemeScope.of(context);
+
+    return Column(
+      children: [
+        // 頂部標題列（48px）
+        Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: palette.workspaceBg,
+            border: Border(bottom: BorderSide(color: palette.border, width: 1)),
+          ),
+          child: Row(
+            children: [
+              Icon(LucideIcons.settings, size: 16, color: palette.accent),
+              const SizedBox(width: 8),
+              Text(
+                '系統設定',
+                style: TextStyle(
+                  fontFamily: StudioTypography.defaultFontFamily,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 860),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 區塊 1：FFmpeg / FFprobe 環境偵測
+                    _SectionCard(
+                      palette: palette,
+                      icon: LucideIcons.terminal,
+                      title: '音訊引擎（ffmpeg / ffprobe）',
+                      subtitle: '系統啟動時自動偵測執行檔與版本；未安裝時可手動選取目錄或嘗試自動安裝。',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _BinaryRow(
+                            palette: palette,
+                            name: 'ffmpeg',
+                            info: envStatus?.ffmpeg,
+                            checking: isCheckingEnv,
+                          ),
+                          const SizedBox(height: 8),
+                          _BinaryRow(
+                            palette: palette,
+                            name: 'ffprobe',
+                            info: envStatus?.ffprobe,
+                            checking: isCheckingEnv,
+                          ),
+                          if (settings.customFfmpegDir != null &&
+                              settings.customFfmpegDir!.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '手動指定目錄：${settings.customFfmpegDir}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: StudioTypography.mono(
+                                      fontSize: 11,
+                                      color: palette.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                ShadButton.ghost(
+                                  size: ShadButtonSize.sm,
+                                  onPressed: onClearFfmpegDir,
+                                  child: const Text('恢復自動偵測'),
+                                ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ShadButton.outline(
+                                size: ShadButtonSize.sm,
+                                enabled: !isCheckingEnv && !isInstallingFfmpeg,
+                                onPressed: onRecheckFfmpeg,
+                                leading: const Icon(
+                                  LucideIcons.refreshCw,
+                                  size: 13,
+                                ),
+                                child: Text(isCheckingEnv ? '偵測中...' : '重新偵測'),
+                              ),
+                              ShadButton.outline(
+                                size: ShadButtonSize.sm,
+                                enabled: !isInstallingFfmpeg,
+                                onPressed: onPickFfmpegDir,
+                                leading: const Icon(
+                                  LucideIcons.folderOpen,
+                                  size: 13,
+                                ),
+                                child: const Text('手動選取安裝目錄'),
+                              ),
+                              ShadButton(
+                                size: ShadButtonSize.sm,
+                                enabled: !isInstallingFfmpeg && !isCheckingEnv,
+                                onPressed: onAutoInstallFfmpeg,
+                                leading: const Icon(
+                                  LucideIcons.download,
+                                  size: 13,
+                                ),
+                                child: Text(
+                                  isInstallingFfmpeg ? '安裝中...' : '自動安裝 FFmpeg',
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (installMessage != null &&
+                              installMessage!.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              installMessage!,
+                              style: TextStyle(
+                                fontFamily: StudioTypography.defaultFontFamily,
+                                fontSize: 11.5,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 區塊 2：10 種主題切換
+                    _SectionCard(
+                      palette: palette,
+                      icon: LucideIcons.palette,
+                      title: '介面主題（10 種預設）',
+                      subtitle: '點擊即可即時套用並自動儲存設定。',
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: kStudioThemes.map((preset) {
+                          final selected = settings.themeId == preset.id;
+                          return GestureDetector(
+                            onTap: () => onSettingsChanged(
+                              settings.copyWith(themeId: preset.id),
+                            ),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Container(
+                                width: 152,
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: preset.surfaceBg,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: selected
+                                        ? preset.accent
+                                        : palette.borderStrong,
+                                    width: selected ? 1.8 : 1,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        _SwatchDot(preset.workspaceBg),
+                                        const SizedBox(width: 4),
+                                        _SwatchDot(preset.chromeBg),
+                                        const SizedBox(width: 4),
+                                        _SwatchDot(preset.accent),
+                                        const Spacer(),
+                                        if (selected)
+                                          Icon(
+                                            LucideIcons.check,
+                                            size: 13,
+                                            color: preset.accent,
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      preset.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily:
+                                            StudioTypography.defaultFontFamily,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: preset.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 區塊 3：介面字型大小
+                    _SectionCard(
+                      palette: palette,
+                      icon: LucideIcons.type,
+                      title: '介面字型大小',
+                      subtitle: '調整整個應用程式的文字縮放比例（預設 13 px）。',
+                      child: Row(
+                        children: [
+                          for (final size in _fontSizePresets) ...[
+                            _FontSizeChip(
+                              palette: palette,
+                              sizePx: size,
+                              selected:
+                                  (settings.uiFontSize - size).abs() < 0.1,
+                              onTap: () => onSettingsChanged(
+                                settings.copyWith(uiFontSize: size),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          const Spacer(),
+                          Text(
+                            '目前：${settings.uiFontSize.round()} px (${(settings.textScaleFactor * 100).round()}%)',
+                            style: StudioTypography.tabular(
+                              fontSize: 12,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 區塊 4：檔案／標籤編碼與繁簡設定
+                    _SectionCard(
+                      palette: palette,
+                      icon: LucideIcons.languages,
+                      title: '檔名與 ID3 標籤編碼',
+                      subtitle: '非 UTF-8 編碼（Big5 / GBK / GB18030 / Latin-1 亂碼）一律自動修復為 UTF-8。',
+                      child: ShadCheckbox(
+                        value: settings.autoConvertS2T,
+                        onChanged: (v) => onSettingsChanged(
+                          settings.copyWith(autoConvertS2T: v),
+                        ),
+                        label: Text(
+                          '偵測到簡體中文時，自動轉換為繁體中文',
+                          style: TextStyle(
+                            fontFamily: StudioTypography.defaultFontFamily,
+                            fontSize: 12.5,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 區塊 5：系統匣行為
+                    _SectionCard(
+                      palette: palette,
+                      icon: LucideIcons.panelBottom,
+                      title: '系統匣與背景執行',
+                      subtitle: '縮至系統匣後可於選單與提示文字即時查看任務進度。',
+                      child: ShadCheckbox(
+                        value: settings.minimizeToTrayOnClose,
+                        onChanged: (v) => onSettingsChanged(
+                          settings.copyWith(minimizeToTrayOnClose: v),
+                        ),
+                        label: Text(
+                          '點擊右上角關閉按鈕時縮至系統匣（而非直接結束程式）',
+                          style: TextStyle(
+                            fontFamily: StudioTypography.defaultFontFamily,
+                            fontSize: 12.5,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.palette,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.child,
+  });
+
+  final StudioPalette palette;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: palette.surfaceBg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: palette.border, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 15, color: palette.accent),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: StudioTypography.defaultFontFamily,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: TextStyle(
+              fontFamily: StudioTypography.defaultFontFamily,
+              fontSize: 12,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _BinaryRow extends StatelessWidget {
+  const _BinaryRow({
+    required this.palette,
+    required this.name,
+    required this.info,
+    required this.checking,
+  });
+
+  final StudioPalette palette;
+  final String name;
+  final BinaryCheckInfo? info;
+  final bool checking;
+
+  @override
+  Widget build(BuildContext context) {
+    final installed = info?.installed == true;
+    final dotColor = checking
+        ? palette.warning
+        : (installed ? palette.success : palette.danger);
+    final detail = checking
+        ? '偵測中...'
+        : (info == null
+              ? '尚未偵測'
+              : (installed
+                    ? (info!.versionLine ?? '已安裝')
+                    : '未安裝或無法執行（${info!.error ?? info!.resolvedPath}）'));
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: palette.chromeBg,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: palette.border, width: 1),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 68,
+            child: Text(
+              name,
+              style: StudioTypography.mono(
+                fontSize: 12,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: StudioTypography.mono(
+                fontSize: 11.5,
+                color: installed ? palette.textSecondary : palette.danger,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SwatchDot extends StatelessWidget {
+  const _SwatchDot(this.color);
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 14,
+      height: 14,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0x33FFFFFF), width: 1),
+      ),
+    );
+  }
+}
+
+class _FontSizeChip extends StatelessWidget {
+  const _FontSizeChip({
+    required this.palette,
+    required this.sizePx,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final StudioPalette palette;
+  final double sizePx;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? palette.accentSoft : palette.chromeBg,
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(
+              color: selected ? palette.accent : palette.border,
+              width: 1,
+            ),
+          ),
+          child: Text(
+            '${sizePx.round()}',
+            style: StudioTypography.tabular(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? palette.accent : palette.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -33,12 +33,14 @@
 - **UI 非阻塞與狀態同步**：
   - 所有耗時的檔案掃描、FFmpeg 執行與 Log 寫入皆不得阻塞 UI 執行緒。
   - 執行「`清空清單`」或「`停止任務`」時，必須同步更新項目狀態、底部狀態列、進度條、日誌與系統匣文字。
+  - 快捷鍵 `Delete`/`Backspace` 必須透過 `Focus.onKeyEvent` 避開 `EditableText` 焦點，避免劫持文字輸入框；清單有檔案拖曳提示條必須使用 `IgnorePointer` 不攔截 Drop 事件。
 
 ## 4. 狀態管理與容錯規範
 - **雙軌紀錄**：任務進行時同步寫入：
-  1. `task_session.json`（原子寫入 `.tmp` 後替換，供異常中斷後斷點續傳）。
+  1. `task_session.json`（原子寫入 `.tmp` 後替換並保存 `options`，供異常中斷後全工具還原清單與參數）。
   2. `logs/YYYY-MM-DD_HHMMSS.log`（人類可讀的執行與錯誤日誌）。
-- **工具模組隔離**：新工具一律以獨立模組加入 `lib/features/`，共用底層 `TaskEngine`、`FfprobeService`、`FfmpegService`、`LogService`、`SessionService` 與 `TrayService`。
+- **工具模組隔離**：新工具一律以獨立模組加入 `lib/features/`，共用底層 `TaskEngine`、`FfprobeService`、`FfmpegService`、`AudioToolsService`、`AudioPreviewService`、`LogService`、`SessionService`、`TrayService` 與 `AudioToolScaffold`。
+- **設定持久化**：新工具參數需寫入 `AppSettings`（`settings.json`），且更新父層設定不可嵌套在子元件 `setState` callback 內。
 
 ## 5. AI 協作與修改原則
 - 每次修改前，先確認是否影響既有 `task_session.json` / `settings.json` 格式或跨平台相容性。

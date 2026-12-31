@@ -11,7 +11,7 @@
 - **原因**：單純拉高峰值（Peak Normalize）無法解決壓縮度不同導致的人耳響度落差。
 
 ## ADR-003：同一個 App 內分模組，共用底層 TaskEngine
-- **決策**：UI 分離為獨立工具頁面（目前 5 項工具 + 設定頁），背景任務排程、CPU 控制、Log、系統匣與 `task_session.json` 完全共用。
+- **決策**：UI 分離為獨立工具頁面（目前 11 項工具分 4 組可折疊側欄 + 設定頁），背景任務排程、CPU 控制、Log、系統匣與 `task_session.json` 完全共用。
 
 ## ADR-004：專案品牌定名為「音律工坊 · SonicCraft」
 - **決策**：GitHub Public 儲存庫命名為 `SonicCraft`，視窗標題與 UI 品牌更新為「音律工坊 · SonicCraft」；內部 Dart package 名稱與原生 CMake/Xcode 目標暫保留 `mp3_toolbox`。
@@ -36,6 +36,15 @@
   - 合併間隔靜音透過 `anullsrc` 單次產生 `silence.mp3` 並於相鄰片段間交錯插入，實測其精準毫秒時長累加進 `.txt` 章節時間軸；啟用間隔空白時自動切換統一規格轉碼合併避免拼接爆音。
   - 影片抽音訊與簡易降噪皆重用 `TaskEngine`、保留 metadata/封面旗標、`.tmp.mp3` 原子替換與保留根目錄輸出邏輯。
 
+## ADR-010：Waves 1–3 共用骨架與安全預設（`AudioToolScaffold` / `AudioToolsService`）
+- **決策**：Wave 1 抽出 `sidebar_widgets.dart`、`list_filter_toolbar.dart` 與 `AudioPreviewService`（`ffplay` 優先、缺失退回系統預設播放器）；Wave 2/3 共 6 個新工具統一透過 `AudioToolScaffold` 與 `AudioToolsService` 共用介面與原子 FFmpeg 封裝，且新工具預設一律為「另存至指定目錄（保留含根目錄結構）」保護原檔；`editTrimFade` 在無濾鏡且 `1.0x` 時自動走 `-c:a copy`。
+
+## ADR-011：清單選取／快捷鍵、參數持久化與全工具斷點復原
+- **決策**：
+  - 單擊選取高亮、雙擊或點 `RowInfoButton` 開啟完整資訊，`Delete`/`Backspace` 以 `Focus.onKeyEvent` 處理並避開 `EditableText` 焦點，避免誤刪搜尋欄／ID3 欄文字。
+  - 將 Wave 2/3 共 19 個參數持久化至 `settings.json`，並於 `_pickOutputDirInto` 加入 `onAfterSetState` 避免在子元件 `setState` 內觸發父層 `setState`。
+  - `_runBatchTool` 將參數寫入 `TaskSession.options`；`_resumeUnfinishedSession` 支援所有工具切換頁面並還原清單／狀態／參數（僅 `normalize` 自動續跑，其餘工具還原後交由使用者確認；`merge` 切回頁面提示重加完整清單）。
+
 ## 避坑紀錄（Known Pitfalls）
 1. **覆蓋原檔損毀風險** → 一律先輸出至 `*.tmp.mp3`，確認 `exitCode == 0` 且大小 > 0 後再原子替換（Windows 採備份替換與失敗回滾）。
 2. **中斷／重跑後殘留 `.tmp.mp3` 與 `.bak`** → 改由 `SessionService.cleanupTempFilesForItem()`／`cleanupTempFilesForSession()` 在復原、單項完成／取消、與工作階段結束時統一清理；`*.bak` 僅在目標檔已存在且大小 > 0 時才刪除，避免目標檔遺失時誤刪唯一備份。
@@ -52,4 +61,5 @@
 13. **`autoInstallFfmpeg` 在 Linux `apt-get` 完成後卡住** → 嚴格 UTF-8 解碼與無上限等待 `stdoutSub.asFuture()` / `stderrSub.asFuture()` 會導致 UI 永遠停在安裝中。已改為 `Utf8Decoder(allowMalformed: true)`、先等 `exitCode`、加 2 秒 drain 逾時與 `try/catch/finally` 保護。
 14. **`charset 2.0.1` 的 `EucJPCodec` 與半形片假名誤判** → `EucJPCodec` 使用位置建構子 `const EucJPCodec()` 且 `_allowMalformed` 邏輯相反，截斷位元組可能拋出 `RangeError`，需以 `try/catch`、拒絕 `U+FFFD` 與 round-trip 檢查保護；日文／雙重亂碼評分只計全形平假名／片假名並扣半形片假名分，避免誤判「台灣皇后白雲裡面」等繁體中文或將 EUC-JP 誤認成 Shift_JIS。
 15. **POSIX `fcntl()` 檔案鎖為行程級（per-process）** → `SingleInstanceService` 測試若只靠 `FileLock.exclusive` 在同行程會失效，因此必須先嘗試連線 loopback wakeup socket，再取得獨佔檔案鎖。
-16. **macOS 打包權限** → 隨 App 打包的 `ffmpeg` / `ffprobe` 需確保具備執行權限（`chmod +x`），正式發布時一併簽署。
+16. **全域 `CallbackShortcuts` 攔截 `Delete`/`Backspace` 劫持輸入框** → 改用 `Focus.onKeyEvent` 檢查 `FocusManager.instance.primaryFocus?.context` 是否為或位於 `EditableText` 內，是則回傳 `KeyEventResult.ignored`。
+17. **macOS 打包權限** → 隨 App 打包的 `ffmpeg` / `ffprobe` / `ffplay` 需確保具備執行權限（`chmod +x`），正式發布時一併簽署。

@@ -118,6 +118,19 @@ class PathUtils {
     }
   }
 
+  /// 使用系統檔案總管開啟指定資料夾（傳遞參數陣列，禁止拼接 Shell 字串）。
+  static Future<void> openFolderInExplorer(String dirPath) async {
+    final trimmed = dirPath.trim();
+    if (trimmed.isEmpty || !await Directory(trimmed).exists()) return;
+    if (Platform.isMacOS) {
+      await Process.start('open', <String>[trimmed]);
+    } else if (Platform.isWindows) {
+      await Process.start('explorer', <String>[trimmed]);
+    } else {
+      await Process.start('xdg-open', <String>[trimmed]);
+    }
+  }
+
   /// 安全重新命名檔案（避免同目錄撞名覆蓋其他檔案）；若名稱未變更則直接回傳原路徑。
   static Future<String> safeRenameFile({
     required String sourcePath,

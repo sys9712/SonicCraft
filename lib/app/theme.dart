@@ -46,7 +46,7 @@ class StudioPalette {
   bool get isLight => brightness == Brightness.light;
 }
 
-/// 內建 10 種主題預設。
+/// 內建 15 種主題預設（8 暗色 / 7 亮色）。
 const List<StudioPalette> kStudioThemes = <StudioPalette>[
   StudioPalette(
     id: 'dark_studio',

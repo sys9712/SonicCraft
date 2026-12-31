@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/models/audio_file_item.dart';
 import '../../core/services/ffmpeg_service.dart';
 import '../../core/utils/time_formatter.dart';
+import '../queue/list_filter_toolbar.dart';
 
 /// MP3 合併清單的排序方式。
 enum MergeSortMode {
@@ -29,6 +30,8 @@ class MergeView extends StatefulWidget {
     required this.gapSeconds,
     required this.encodingStatusLabel,
     required this.isRunning,
+    this.playingPath,
+    this.onTogglePlay,
     required this.onFilesDropped,
     required this.onPickFiles,
     required this.onPickFolder,
@@ -49,6 +52,8 @@ class MergeView extends StatefulWidget {
   final double gapSeconds;
   final String encodingStatusLabel;
   final bool isRunning;
+  final String? playingPath;
+  final ValueChanged<String>? onTogglePlay;
 
   final ValueChanged<List<String>> onFilesDropped;
   final VoidCallback onPickFiles;
@@ -69,6 +74,7 @@ class MergeView extends StatefulWidget {
 
 class _MergeViewState extends State<MergeView> {
   bool _isDragging = false;
+  String _searchQuery = '';
 
   static const List<double> _gapPresets = <double>[0, 0.5, 1, 2, 3, 5];
 
@@ -420,8 +426,30 @@ class _MergeViewState extends State<MergeView> {
   }
 
   Widget _buildReorderableTable(StudioPalette palette, List<int> offsets) {
+    final isFiltering = _searchQuery.trim().isNotEmpty;
+    final visibleEntries = <({int originalIndex, AudioFileItem item})>[];
+    final q = _searchQuery.trim().toLowerCase();
+    for (var i = 0; i < widget.items.length; i++) {
+      final item = widget.items[i];
+      if (!isFiltering ||
+          item.fileName.toLowerCase().contains(q) ||
+          item.tags.values.any((v) => v.toLowerCase().contains(q))) {
+        visibleEntries.add((originalIndex: i, item: item));
+      }
+    }
     return Column(
       children: [
+        ListFilterToolbar(
+          query: _searchQuery,
+          sortField: ListSortField.original,
+          ascending: true,
+          totalCount: widget.items.length,
+          shownCount: visibleEntries.length,
+          showSortControls: false,
+          onQueryChanged: (value) => setState(() => _searchQuery = value),
+          onSortFieldChanged: (_) {},
+          onToggleAscending: () {},
+        ),
         Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -443,15 +471,17 @@ class _MergeViewState extends State<MergeView> {
                 width: 112,
                 child: _headerText('規格', palette, alignRight: true),
               ),
-              const SizedBox(width: 34),
+              const SizedBox(width: 62),
             ],
           ),
         ),
         Expanded(
           child: ReorderableListView.builder(
             buildDefaultDragHandles: false,
-            itemCount: widget.items.length,
-            onReorderItem: widget.isRunning ? (_, _) {} : widget.onReorder,
+            itemCount: visibleEntries.length,
+            onReorderItem: (widget.isRunning || isFiltering)
+                ? (_, _) {}
+                : widget.onReorder,
             proxyDecorator: (child, index, animation) {
               return Container(
                 decoration: BoxDecoration(
@@ -462,8 +492,9 @@ class _MergeViewState extends State<MergeView> {
               );
             },
             itemBuilder: (context, index) {
-              final item = widget.items[index];
-              final startOffset = offsets[index];
+              final entry = visibleEntries[index];
+              final item = entry.item;
+              final startOffset = offsets[entry.originalIndex];
               return GestureDetector(
                 key: ValueKey<String>(item.id),
                 onTap: () => widget.onItemTap(item),
@@ -486,15 +517,17 @@ class _MergeViewState extends State<MergeView> {
                           width: 24,
                           child: ReorderableDragStartListener(
                             index: index,
-                            enabled: !widget.isRunning,
+                            enabled: !widget.isRunning && !isFiltering,
                             child: MouseRegion(
-                              cursor: widget.isRunning
+                              cursor: (widget.isRunning || isFiltering)
                                   ? SystemMouseCursors.basic
                                   : SystemMouseCursors.grab,
                               child: Icon(
                                 LucideIcons.gripVertical,
                                 size: 13,
-                                color: palette.textMuted,
+                                color: isFiltering
+                                    ? palette.borderStrong
+                                    : palette.textMuted,
                               ),
                             ),
                           ),
@@ -502,7 +535,7 @@ class _MergeViewState extends State<MergeView> {
                         SizedBox(
                           width: 36,
                           child: Text(
-                            '${index + 1}',
+                            '${entry.originalIndex + 1}',
                             style: StudioTypography.tabular(
                               fontSize: 12,
                               color: palette.textMuted,
@@ -547,8 +580,14 @@ class _MergeViewState extends State<MergeView> {
                             ),
                           ),
                         ),
+                        const SizedBox(width: 6),
+                        if (widget.onTogglePlay != null)
+                          PlayPreviewButton(
+                            isPlaying: widget.playingPath == item.path,
+                            onTap: () => widget.onTogglePlay!(item.path),
+                          ),
                         SizedBox(
-                          width: 34,
+                          width: 30,
                           child: Align(
                             alignment: Alignment.centerRight,
                             child: GestureDetector(

@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/models/audio_file_item.dart';
 import '../../core/models/task_session.dart';
 import '../../core/utils/text_encoding_fixer.dart';
+import '../queue/list_filter_toolbar.dart';
 
 /// 單一檔案的編碼與繁簡偵測分析摘要（含所屬資料夾名稱）。
 class ItemTextFixPreview {
@@ -99,6 +100,8 @@ class TextFixView extends StatefulWidget {
     required this.convertS2T,
     required this.fixFolderNames,
     required this.isRunning,
+    this.playingPath,
+    this.onTogglePlay,
     required this.onFilesDropped,
     required this.onPickFiles,
     required this.onPickFolder,
@@ -115,6 +118,8 @@ class TextFixView extends StatefulWidget {
   final bool convertS2T;
   final bool fixFolderNames;
   final bool isRunning;
+  final String? playingPath;
+  final ValueChanged<String>? onTogglePlay;
 
   final ValueChanged<List<String>> onFilesDropped;
   final VoidCallback onPickFiles;
@@ -132,6 +137,9 @@ class TextFixView extends StatefulWidget {
 
 class _TextFixViewState extends State<TextFixView> {
   bool _isDragging = false;
+  String _searchQuery = '';
+  ListSortField _sortField = ListSortField.original;
+  bool _ascending = true;
 
   @override
   Widget build(BuildContext context) {
@@ -368,8 +376,32 @@ class _TextFixViewState extends State<TextFixView> {
   }
 
   Widget _buildTable(StudioPalette palette, List<ItemTextFixPreview> previews) {
+    final visibleItems = filterAndSortItems(
+      items: previews.map((e) => e.item).toList(),
+      query: _searchQuery,
+      sortField: _sortField,
+      ascending: _ascending,
+      statuses: widget.itemStatuses,
+    );
+    final previewMap = <String, ItemTextFixPreview>{
+      for (final p in previews) p.item.id: p,
+    };
+    final visiblePreviews = visibleItems
+        .map((item) => previewMap[item.id]!)
+        .toList();
+
     return Column(
       children: [
+        ListFilterToolbar(
+          query: _searchQuery,
+          sortField: _sortField,
+          ascending: _ascending,
+          totalCount: previews.length,
+          shownCount: visiblePreviews.length,
+          onQueryChanged: (q) => setState(() => _searchQuery = q),
+          onSortFieldChanged: (f) => setState(() => _sortField = f),
+          onToggleAscending: () => setState(() => _ascending = !_ascending),
+        ),
         Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -387,16 +419,16 @@ class _TextFixViewState extends State<TextFixView> {
                 width: 78,
                 child: _headerText('狀態', palette, alignRight: true),
               ),
-              const SizedBox(width: 30),
+              const SizedBox(width: 60),
             ],
           ),
         ),
         Expanded(
           child: ListView.builder(
-            itemCount: previews.length,
+            itemCount: visiblePreviews.length,
             itemExtent: 40,
             itemBuilder: (context, index) {
-              final preview = previews[index];
+              final preview = visiblePreviews[index];
               final item = preview.item;
               final taskStatus = widget.itemStatuses[item.id];
               final previewSummary = !preview.needsFix
@@ -490,6 +522,12 @@ class _TextFixViewState extends State<TextFixView> {
                             child: _buildStatus(palette, taskStatus, preview),
                           ),
                         ),
+                        const SizedBox(width: 6),
+                        if (widget.onTogglePlay != null)
+                          PlayPreviewButton(
+                            isPlaying: widget.playingPath == item.path,
+                            onTap: () => widget.onTogglePlay!(item.path),
+                          ),
                         SizedBox(
                           width: 30,
                           child: Align(

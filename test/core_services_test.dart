@@ -7,7 +7,9 @@ import 'package:chinese_codec/chinese_codec.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mp3_toolbox/app/theme.dart';
 import 'package:mp3_toolbox/core/models/app_settings.dart';
+import 'package:mp3_toolbox/core/models/audio_file_item.dart';
 import 'package:mp3_toolbox/core/models/task_session.dart';
+import 'package:mp3_toolbox/core/services/audio_preview_service.dart';
 import 'package:mp3_toolbox/core/services/binary_locator.dart';
 import 'package:mp3_toolbox/core/services/ffmpeg_service.dart';
 import 'package:mp3_toolbox/core/services/log_service.dart';
@@ -18,6 +20,7 @@ import 'package:mp3_toolbox/core/utils/natural_sort.dart';
 import 'package:mp3_toolbox/core/utils/path_utils.dart';
 import 'package:mp3_toolbox/core/utils/text_encoding_fixer.dart';
 import 'package:mp3_toolbox/core/utils/time_formatter.dart';
+import 'package:mp3_toolbox/features/queue/list_filter_toolbar.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -584,5 +587,148 @@ ffmpeg:
         expect(DenoisePreset.vocalEnhance.audioFilter, contains('acompressor'));
       },
     );
+  });
+
+  group('Wave 1 preview, filter/sort, and remembered prefs', () {
+    test('builds ffplay and OS fallback commands without shell string', () {
+      final ffplayArgs = AudioPreviewService.buildFfplayArgs('/m/a b.mp3');
+      expect(ffplayArgs, <String>[
+        '-nodisp',
+        '-autoexit',
+        '-loglevel',
+        'quiet',
+        '/m/a b.mp3',
+      ]);
+
+      final mac = AudioPreviewService.buildSystemOpenCommand(
+        '/m/a.mp3',
+        isMacOSOverride: true,
+        isWindowsOverride: false,
+      );
+      expect(mac.executable, 'open');
+      expect(mac.arguments, <String>['/m/a.mp3']);
+
+      final win = AudioPreviewService.buildSystemOpenCommand(
+        r'C:\m\a.mp3',
+        isMacOSOverride: false,
+        isWindowsOverride: true,
+      );
+      expect(win.executable, 'cmd');
+      expect(win.arguments, <String>['/c', 'start', '""', r'C:\m\a.mp3']);
+
+      final linux = AudioPreviewService.buildSystemOpenCommand(
+        '/m/a.mp3',
+        isMacOSOverride: false,
+        isWindowsOverride: false,
+      );
+      expect(linux.executable, 'xdg-open');
+    });
+
+    test('filters by query/tag and sorts by name, size, duration, status', () {
+      final now = DateTime(2026);
+      final items = <AudioFileItem>[
+        AudioFileItem(
+          id: '1',
+          path: '/m/10.mp3',
+          fileName: '10.mp3',
+          sizeBytes: 300,
+          modifiedAt: now,
+          durationMs: 5000,
+          tags: const {'artist': 'Alpha'},
+        ),
+        AudioFileItem(
+          id: '2',
+          path: '/m/2.mp3',
+          fileName: '2.mp3',
+          sizeBytes: 100,
+          modifiedAt: now,
+          durationMs: 9000,
+          tags: const {'artist': 'Beta'},
+        ),
+      ];
+
+      expect(
+        filterAndSortItems(
+          items: items,
+          query: 'beta',
+          sortField: ListSortField.original,
+          ascending: true,
+        ).map((e) => e.id),
+        <String>['2'],
+      );
+      expect(
+        filterAndSortItems(
+          items: items,
+          query: '',
+          sortField: ListSortField.name,
+          ascending: true,
+        ).map((e) => e.fileName),
+        <String>['2.mp3', '10.mp3'],
+      );
+      expect(
+        filterAndSortItems(
+          items: items,
+          query: '',
+          sortField: ListSortField.size,
+          ascending: false,
+        ).map((e) => e.id),
+        <String>['1', '2'],
+      );
+      expect(
+        filterAndSortItems(
+          items: items,
+          query: '',
+          sortField: ListSortField.duration,
+          ascending: true,
+        ).map((e) => e.id),
+        <String>['1', '2'],
+      );
+      expect(
+        filterAndSortItems(
+          items: items,
+          query: '',
+          sortField: ListSortField.status,
+          ascending: true,
+          statuses: const {'1': TaskStatus.completed, '2': TaskStatus.failed},
+        ).map((e) => e.id),
+        <String>['2', '1'],
+      );
+    });
+
+    test('persists remembered tool parameters in AppSettings', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sc_prefs_');
+      try {
+        final service = SettingsService(baseDirectory: tempDir);
+        await service.save(
+          const AppSettings(
+            lastTargetLufs: -14.0,
+            lastNormalizeOverwrite: false,
+            lastNormalizeOutputDir: '/out/norm',
+            lastMergeGapSeconds: 1.5,
+            lastMergeNormalizeBefore: true,
+            lastExtractBitrateKbps: 256,
+            lastExtractSaveBeside: false,
+            lastExtractOutputDir: '/out/ext',
+            lastDenoisePreset: 'vocalEnhance',
+            lastDenoiseOverwrite: false,
+            lastDenoiseOutputDir: '/out/denoise',
+          ),
+        );
+        final loaded = await service.load();
+        expect(loaded.lastTargetLufs, -14.0);
+        expect(loaded.lastNormalizeOverwrite, isFalse);
+        expect(loaded.lastNormalizeOutputDir, '/out/norm');
+        expect(loaded.lastMergeGapSeconds, 1.5);
+        expect(loaded.lastMergeNormalizeBefore, isTrue);
+        expect(loaded.lastExtractBitrateKbps, 256);
+        expect(loaded.lastExtractSaveBeside, isFalse);
+        expect(loaded.lastExtractOutputDir, '/out/ext');
+        expect(loaded.lastDenoisePreset, 'vocalEnhance');
+        expect(loaded.lastDenoiseOverwrite, isFalse);
+        expect(loaded.lastDenoiseOutputDir, '/out/denoise');
+      } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
   });
 }

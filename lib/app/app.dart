@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:path/path.dart' as p;
@@ -11,6 +12,7 @@ import 'package:window_manager/window_manager.dart';
 import '../core/models/app_settings.dart';
 import '../core/models/audio_file_item.dart';
 import '../core/models/task_session.dart';
+import '../core/services/audio_preview_service.dart';
 import '../core/services/binary_locator.dart';
 import '../core/services/ffmpeg_service.dart';
 import '../core/services/ffprobe_service.dart';
@@ -30,6 +32,7 @@ import '../features/queue/bottom_task_bar.dart';
 import '../features/queue/mp3_info_dialog.dart';
 import '../features/settings/settings_view.dart';
 import '../features/text_fix/text_fix_view.dart';
+import 'sidebar_widgets.dart';
 import 'theme.dart';
 
 enum _AppPage { normalize, merge, textFix, extractAudio, denoise, settings }
@@ -47,6 +50,7 @@ class Mp3ToolboxApp extends StatefulWidget {
 class _Mp3ToolboxAppState extends State<Mp3ToolboxApp> {
   final SettingsService _settingsService = SettingsService();
   AppSettings _settings = const AppSettings();
+  bool _settingsLoaded = false;
 
   @override
   void initState() {
@@ -58,7 +62,10 @@ class _Mp3ToolboxAppState extends State<Mp3ToolboxApp> {
     final loaded = await _settingsService.load();
     BinaryLocator.customDirectory = loaded.customFfmpegDir;
     if (!mounted) return;
-    setState(() => _settings = loaded);
+    setState(() {
+      _settings = loaded;
+      _settingsLoaded = true;
+    });
   }
 
   Future<void> _updateSettings(AppSettings next) async {
@@ -90,6 +97,7 @@ class _Mp3ToolboxAppState extends State<Mp3ToolboxApp> {
         },
         home: MainShell(
           settings: _settings,
+          settingsLoaded: _settingsLoaded,
           onSettingsChanged: _updateSettings,
           singleInstanceService: widget.singleInstanceService,
         ),
@@ -103,11 +111,13 @@ class MainShell extends StatefulWidget {
   const MainShell({
     super.key,
     required this.settings,
+    required this.settingsLoaded,
     required this.onSettingsChanged,
     this.singleInstanceService,
   });
 
   final AppSettings settings;
+  final bool settingsLoaded;
   final Future<void> Function(AppSettings next) onSettingsChanged;
   final SingleInstanceService? singleInstanceService;
 
@@ -122,12 +132,23 @@ class _MainShellState extends State<MainShell> {
   late final TaskEngine _taskEngine;
   late final FfmpegService _ffmpegService;
   late final TrayService _trayService;
+  late final AudioPreviewService _audioPreviewService;
 
   ListenerId? _closeListenerId;
   bool _quitting = false;
+  bool _hydratedPrefs = false;
 
   _AppPage _activePage = _AppPage.normalize;
   _AppPage _previousPage = _AppPage.normalize;
+
+  // 左選單折疊狀態
+  bool _coreGroupExpanded = true;
+  bool _fixGroupExpanded = true;
+  bool _extraGroupExpanded = true;
+
+  // 試聽與上次輸出目錄
+  String? _playingPath;
+  String? _lastOutputDir;
 
   // FFmpeg / FFprobe 環境狀態
   FfmpegEnvironmentStatus? _envStatus;
@@ -180,9 +201,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
-    _preserveFolderStructure = widget.settings.preserveFolderStructure;
-    _textFixConvertS2T = widget.settings.autoConvertS2T;
-    _textFixFolderNames = widget.settings.fixFolderNames;
+    _applyRememberedPrefs(widget.settings);
 
     _logService = LogService();
     _sessionService = SessionService(logService: _logService);
@@ -196,6 +215,8 @@ class _MainShellState extends State<MainShell> {
       ffprobeService: _ffprobeService,
       logService: _logService,
     );
+    _audioPreviewService = AudioPreviewService(logService: _logService);
+    _audioPreviewService.playingPathNotifier.addListener(_onPlayingChanged);
     _trayService = TrayService(
       onShowWindow: _restoreFromTray,
       onCancelTask: _cancelActiveTask,
@@ -218,9 +239,56 @@ class _MainShellState extends State<MainShell> {
     });
   }
 
+  void _applyRememberedPrefs(AppSettings s) {
+    _preserveFolderStructure = s.preserveFolderStructure;
+    _textFixConvertS2T = s.autoConvertS2T;
+    _textFixFolderNames = s.fixFolderNames;
+    _targetLufs = s.lastTargetLufs;
+    _overwriteOriginal = s.lastNormalizeOverwrite;
+    _normalizeOutputDir = s.lastNormalizeOutputDir;
+    _mergeGapSeconds = s.lastMergeGapSeconds;
+    _normalizeBeforeMerge = s.lastMergeNormalizeBefore;
+    _extractBitrateKbps = s.lastExtractBitrateKbps;
+    _extractSaveBesideSource = s.lastExtractSaveBeside;
+    _extractOutputDir = s.lastExtractOutputDir;
+    _denoisePreset = DenoisePreset.values.firstWhere(
+      (e) => e.name == s.lastDenoisePreset,
+      orElse: () => DenoisePreset.lightNoise,
+    );
+    _denoiseOverwriteOriginal = s.lastDenoiseOverwrite;
+    _denoiseOutputDir = s.lastDenoiseOutputDir;
+  }
+
+  void _onPlayingChanged() {
+    if (!mounted) return;
+    setState(() => _playingPath = _audioPreviewService.playingPath);
+  }
+
+  void _persistPrefs(AppSettings next) {
+    unawaited(widget.onSettingsChanged(next));
+  }
+
+  Future<void> _togglePreview(String filePath) async {
+    final result = await _audioPreviewService.toggle(filePath);
+    if (!mounted) return;
+    if (result.usedFallback) {
+      setState(() => _statusSummary = result.message);
+    }
+  }
+
+  Future<void> _openLastOutputFolder() async {
+    final dir = _lastOutputDir;
+    if (dir == null || dir.isEmpty) return;
+    await PathUtils.openFolderInExplorer(dir);
+  }
+
   @override
   void didUpdateWidget(covariant MainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.settingsLoaded && !_hydratedPrefs) {
+      _hydratedPrefs = true;
+      setState(() => _applyRememberedPrefs(widget.settings));
+    }
     if (oldWidget.settings.autoConvertS2T != widget.settings.autoConvertS2T) {
       setState(() {
         _textFixConvertS2T = widget.settings.autoConvertS2T;
@@ -246,6 +314,8 @@ class _MainShellState extends State<MainShell> {
   void dispose() {
     _scanGeneration++;
     _taskEngine.cancel();
+    _audioPreviewService.playingPathNotifier.removeListener(_onPlayingChanged);
+    _audioPreviewService.dispose();
     if (_closeListenerId != null) {
       WindowManager.instance.getCurrent()?.removeListener(_closeListenerId!);
     }
@@ -693,6 +763,7 @@ class _MainShellState extends State<MainShell> {
     );
     if (dirPath == null || dirPath.isEmpty || !mounted) return;
     setState(() => _normalizeOutputDir = dirPath);
+    _persistPrefs(widget.settings.copyWith(lastNormalizeOutputDir: dirPath));
   }
 
   Future<void> _pickExtractOutputDir() async {
@@ -701,6 +772,7 @@ class _MainShellState extends State<MainShell> {
     );
     if (dirPath == null || dirPath.isEmpty || !mounted) return;
     setState(() => _extractOutputDir = dirPath);
+    _persistPrefs(widget.settings.copyWith(lastExtractOutputDir: dirPath));
   }
 
   Future<void> _pickDenoiseOutputDir() async {
@@ -709,6 +781,7 @@ class _MainShellState extends State<MainShell> {
     );
     if (dirPath == null || dirPath.isEmpty || !mounted) return;
     setState(() => _denoiseOutputDir = dirPath);
+    _persistPrefs(widget.settings.copyWith(lastDenoiseOutputDir: dirPath));
   }
 
   void _applyMergeSort(MergeSortMode mode) {
@@ -893,6 +966,12 @@ class _MainShellState extends State<MainShell> {
       );
 
       if (finished.status == SessionStatus.completed) {
+        if (finished.items.isNotEmpty) {
+          final outDir = p.dirname(finished.items.first.outputPath);
+          if (mounted) {
+            setState(() => _lastOutputDir = outDir);
+          }
+        }
         await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
@@ -1002,6 +1081,12 @@ class _MainShellState extends State<MainShell> {
       );
 
       if (finished.status == SessionStatus.completed) {
+        if (finished.items.isNotEmpty) {
+          final outDir = p.dirname(finished.items.first.outputPath);
+          if (mounted) {
+            setState(() => _lastOutputDir = outDir);
+          }
+        }
         await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
@@ -1190,6 +1275,12 @@ class _MainShellState extends State<MainShell> {
       }
 
       if (finished.status == SessionStatus.completed) {
+        if (finished.items.isNotEmpty) {
+          final outDir = p.dirname(finished.items.first.outputPath);
+          if (mounted) {
+            setState(() => _lastOutputDir = outDir);
+          }
+        }
         await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
@@ -1309,6 +1400,12 @@ class _MainShellState extends State<MainShell> {
       );
 
       if (finished.status == SessionStatus.completed) {
+        if (finished.items.isNotEmpty) {
+          final outDir = p.dirname(finished.items.first.outputPath);
+          if (mounted) {
+            setState(() => _lastOutputDir = outDir);
+          }
+        }
         await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
@@ -1453,6 +1550,12 @@ class _MainShellState extends State<MainShell> {
       );
 
       if (finished.status == SessionStatus.completed) {
+        if (finished.items.isNotEmpty) {
+          final outDir = p.dirname(finished.items.first.outputPath);
+          if (mounted) {
+            setState(() => _lastOutputDir = outDir);
+          }
+        }
         await SessionService.cleanupTempFilesForSession(finished);
         await _sessionService.clear();
       }
@@ -1472,252 +1575,373 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
+  ToolType? get _activeToolType => switch (_activePage) {
+    _AppPage.normalize => ToolType.normalize,
+    _AppPage.merge => ToolType.merge,
+    _AppPage.textFix => ToolType.textFix,
+    _AppPage.extractAudio => ToolType.extractAudio,
+    _AppPage.denoise => ToolType.denoise,
+    _AppPage.settings => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
     final pageIndex = _activePage.index;
 
-    return Container(
-      color: palette.workspaceBg,
-      child: Column(
-        children: [
-          _buildTitleBar(palette),
-          Expanded(
-            child: Row(
-              children: [
-                _buildSidebar(palette),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: IndexedStack(
-                          index: pageIndex,
-                          children: [
-                            NormalizeView(
-                              items: _normalizeItems,
-                              itemStatuses: _normalizeStatuses,
-                              targetLufs: _targetLufs,
-                              overwriteOriginal: _overwriteOriginal,
-                              outputDir: _normalizeOutputDir,
-                              preserveFolderStructure: _preserveFolderStructure,
-                              encodingStatusLabel:
-                                  widget.settings.encodingStatusLabel,
-                              isRunning: _isRunning,
-                              onFilesDropped: (paths) =>
-                                  _ingestPaths(paths, ToolType.normalize),
-                              onPickFiles: () => _pickFiles(ToolType.normalize),
-                              onPickFolder: () =>
-                                  _pickFolder(ToolType.normalize),
-                              onClearAll: () =>
-                                  _clearToolList(ToolType.normalize),
-                              onRemoveItem: (id) {
-                                setState(() {
-                                  _normalizeItems.removeWhere(
-                                    (e) => e.id == id,
-                                  );
-                                  _normalizeStatuses.remove(id);
-                                });
-                              },
-                              onItemTap: _openMp3Info,
-                              onTargetLufsChanged: (value) =>
-                                  setState(() => _targetLufs = value),
-                              onOverwriteChanged: (value) =>
-                                  setState(() => _overwriteOriginal = value),
-                              onPreserveFolderStructureChanged: (value) =>
-                                  setState(
-                                    () => _preserveFolderStructure = value,
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        SingleActivator(
+          LogicalKeyboardKey.keyO,
+          control: !Platform.isMacOS,
+          meta: Platform.isMacOS,
+        ): () {
+          final tool = _activeToolType;
+          if (tool != null && !_isRunning) {
+            _pickFiles(tool);
+          }
+        },
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_playingPath != null) {
+            _audioPreviewService.stop();
+          }
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Container(
+          color: palette.workspaceBg,
+          child: Column(
+            children: [
+              _buildTitleBar(palette),
+              Expanded(
+                child: Row(
+                  children: [
+                    _buildSidebar(palette),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: IndexedStack(
+                              index: pageIndex,
+                              children: [
+                                NormalizeView(
+                                  items: _normalizeItems,
+                                  itemStatuses: _normalizeStatuses,
+                                  targetLufs: _targetLufs,
+                                  overwriteOriginal: _overwriteOriginal,
+                                  outputDir: _normalizeOutputDir,
+                                  preserveFolderStructure:
+                                      _preserveFolderStructure,
+                                  encodingStatusLabel:
+                                      widget.settings.encodingStatusLabel,
+                                  isRunning: _isRunning,
+                                  playingPath: _playingPath,
+                                  onTogglePlay: _togglePreview,
+                                  onFilesDropped: (paths) =>
+                                      _ingestPaths(paths, ToolType.normalize),
+                                  onPickFiles: () =>
+                                      _pickFiles(ToolType.normalize),
+                                  onPickFolder: () =>
+                                      _pickFolder(ToolType.normalize),
+                                  onClearAll: () =>
+                                      _clearToolList(ToolType.normalize),
+                                  onRemoveItem: (id) {
+                                    setState(() {
+                                      _normalizeItems.removeWhere(
+                                        (e) => e.id == id,
+                                      );
+                                      _normalizeStatuses.remove(id);
+                                    });
+                                  },
+                                  onItemTap: _openMp3Info,
+                                  onTargetLufsChanged: (value) {
+                                    setState(() => _targetLufs = value);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastTargetLufs: value,
+                                      ),
+                                    );
+                                  },
+                                  onOverwriteChanged: (value) {
+                                    setState(() => _overwriteOriginal = value);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastNormalizeOverwrite: value,
+                                      ),
+                                    );
+                                  },
+                                  onPreserveFolderStructureChanged: (value) =>
+                                      setState(
+                                        () => _preserveFolderStructure = value,
+                                      ),
+                                  onOpenSettings: () =>
+                                      _navigateToPage(_AppPage.settings),
+                                  onPickOutputDir: _pickNormalizeOutputDir,
+                                  onStart: _startNormalize,
+                                ),
+                                MergeView(
+                                  items: _mergeItems,
+                                  sortMode: _mergeSortMode,
+                                  normalizeBeforeMerge: _normalizeBeforeMerge,
+                                  gapSeconds: _mergeGapSeconds,
+                                  encodingStatusLabel:
+                                      widget.settings.encodingStatusLabel,
+                                  isRunning: _isRunning,
+                                  playingPath: _playingPath,
+                                  onTogglePlay: _togglePreview,
+                                  onFilesDropped: (paths) =>
+                                      _ingestPaths(paths, ToolType.merge),
+                                  onPickFiles: () => _pickFiles(ToolType.merge),
+                                  onPickFolder: () =>
+                                      _pickFolder(ToolType.merge),
+                                  onClearAll: () =>
+                                      _clearToolList(ToolType.merge),
+                                  onRemoveItem: (id) {
+                                    setState(() {
+                                      _mergeItems.removeWhere(
+                                        (e) => e.id == id,
+                                      );
+                                    });
+                                  },
+                                  onItemTap: _openMp3Info,
+                                  onReorder: (oldIndex, newIndex) {
+                                    setState(() {
+                                      final moved = _mergeItems.removeAt(
+                                        oldIndex,
+                                      );
+                                      _mergeItems.insert(newIndex, moved);
+                                    });
+                                  },
+                                  onSortModeChanged: (mode) {
+                                    setState(() => _applyMergeSort(mode));
+                                  },
+                                  onNormalizeBeforeMergeChanged: (value) {
+                                    setState(
+                                      () => _normalizeBeforeMerge = value,
+                                    );
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastMergeNormalizeBefore: value,
+                                      ),
+                                    );
+                                  },
+                                  onGapSecondsChanged: (value) {
+                                    setState(() => _mergeGapSeconds = value);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastMergeGapSeconds: value,
+                                      ),
+                                    );
+                                  },
+                                  onOpenSettings: () =>
+                                      _navigateToPage(_AppPage.settings),
+                                  onStart: _startMerge,
+                                ),
+                                TextFixView(
+                                  items: _textFixItems,
+                                  itemStatuses: _textFixStatuses,
+                                  convertS2T: _textFixConvertS2T,
+                                  fixFolderNames: _textFixFolderNames,
+                                  isRunning: _isRunning,
+                                  playingPath: _playingPath,
+                                  onTogglePlay: _togglePreview,
+                                  onFilesDropped: (paths) =>
+                                      _ingestPaths(paths, ToolType.textFix),
+                                  onPickFiles: () =>
+                                      _pickFiles(ToolType.textFix),
+                                  onPickFolder: () =>
+                                      _pickFolder(ToolType.textFix),
+                                  onClearAll: () =>
+                                      _clearToolList(ToolType.textFix),
+                                  onRemoveItem: (id) {
+                                    setState(() {
+                                      _textFixItems.removeWhere(
+                                        (e) => e.id == id,
+                                      );
+                                      _textFixStatuses.remove(id);
+                                    });
+                                  },
+                                  onItemTap: _openMp3Info,
+                                  onConvertS2TChanged: (value) => setState(
+                                    () => _textFixConvertS2T = value,
                                   ),
-                              onOpenSettings: () =>
-                                  _navigateToPage(_AppPage.settings),
-                              onPickOutputDir: _pickNormalizeOutputDir,
-                              onStart: _startNormalize,
-                            ),
-                            MergeView(
-                              items: _mergeItems,
-                              sortMode: _mergeSortMode,
-                              normalizeBeforeMerge: _normalizeBeforeMerge,
-                              gapSeconds: _mergeGapSeconds,
-                              encodingStatusLabel:
-                                  widget.settings.encodingStatusLabel,
-                              isRunning: _isRunning,
-                              onFilesDropped: (paths) =>
-                                  _ingestPaths(paths, ToolType.merge),
-                              onPickFiles: () => _pickFiles(ToolType.merge),
-                              onPickFolder: () => _pickFolder(ToolType.merge),
-                              onClearAll: () => _clearToolList(ToolType.merge),
-                              onRemoveItem: (id) {
-                                setState(() {
-                                  _mergeItems.removeWhere((e) => e.id == id);
-                                });
-                              },
-                              onItemTap: _openMp3Info,
-                              onReorder: (oldIndex, newIndex) {
-                                setState(() {
-                                  final moved = _mergeItems.removeAt(oldIndex);
-                                  _mergeItems.insert(newIndex, moved);
-                                });
-                              },
-                              onSortModeChanged: (mode) {
-                                setState(() => _applyMergeSort(mode));
-                              },
-                              onNormalizeBeforeMergeChanged: (value) =>
-                                  setState(() => _normalizeBeforeMerge = value),
-                              onGapSecondsChanged: (value) =>
-                                  setState(() => _mergeGapSeconds = value),
-                              onOpenSettings: () =>
-                                  _navigateToPage(_AppPage.settings),
-                              onStart: _startMerge,
-                            ),
-                            TextFixView(
-                              items: _textFixItems,
-                              itemStatuses: _textFixStatuses,
-                              convertS2T: _textFixConvertS2T,
-                              fixFolderNames: _textFixFolderNames,
-                              isRunning: _isRunning,
-                              onFilesDropped: (paths) =>
-                                  _ingestPaths(paths, ToolType.textFix),
-                              onPickFiles: () => _pickFiles(ToolType.textFix),
-                              onPickFolder: () => _pickFolder(ToolType.textFix),
-                              onClearAll: () =>
-                                  _clearToolList(ToolType.textFix),
-                              onRemoveItem: (id) {
-                                setState(() {
-                                  _textFixItems.removeWhere((e) => e.id == id);
-                                  _textFixStatuses.remove(id);
-                                });
-                              },
-                              onItemTap: _openMp3Info,
-                              onConvertS2TChanged: (value) =>
-                                  setState(() => _textFixConvertS2T = value),
-                              onFixFolderNamesChanged: (value) =>
-                                  setState(() => _textFixFolderNames = value),
-                              onStart: _startTextFix,
-                            ),
-                            ExtractAudioView(
-                              items: _extractItems,
-                              itemStatuses: _extractStatuses,
-                              bitrateKbps: _extractBitrateKbps,
-                              saveBesideSource: _extractSaveBesideSource,
-                              outputDir: _extractOutputDir,
-                              preserveFolderStructure: _preserveFolderStructure,
-                              encodingStatusLabel:
-                                  widget.settings.encodingStatusLabel,
-                              isRunning: _isRunning,
-                              onFilesDropped: (paths) =>
-                                  _ingestPaths(paths, ToolType.extractAudio),
-                              onPickFiles: () =>
-                                  _pickFiles(ToolType.extractAudio),
-                              onPickFolder: () =>
-                                  _pickFolder(ToolType.extractAudio),
-                              onClearAll: () =>
-                                  _clearToolList(ToolType.extractAudio),
-                              onRemoveItem: (id) {
-                                setState(() {
-                                  _extractItems.removeWhere((e) => e.id == id);
-                                  _extractStatuses.remove(id);
-                                });
-                              },
-                              onItemTap: _openMp3Info,
-                              onBitrateChanged: (value) =>
-                                  setState(() => _extractBitrateKbps = value),
-                              onSaveBesideSourceChanged: (value) => setState(
-                                () => _extractSaveBesideSource = value,
-                              ),
-                              onPreserveFolderStructureChanged: (value) =>
-                                  setState(
-                                    () => _preserveFolderStructure = value,
+                                  onFixFolderNamesChanged: (value) => setState(
+                                    () => _textFixFolderNames = value,
                                   ),
-                              onOpenSettings: () =>
-                                  _navigateToPage(_AppPage.settings),
-                              onPickOutputDir: _pickExtractOutputDir,
-                              onStart: _startExtractAudio,
-                            ),
-                            DenoiseView(
-                              items: _denoiseItems,
-                              itemStatuses: _denoiseStatuses,
-                              preset: _denoisePreset,
-                              overwriteOriginal: _denoiseOverwriteOriginal,
-                              outputDir: _denoiseOutputDir,
-                              preserveFolderStructure: _preserveFolderStructure,
-                              encodingStatusLabel:
-                                  widget.settings.encodingStatusLabel,
-                              isRunning: _isRunning,
-                              onFilesDropped: (paths) =>
-                                  _ingestPaths(paths, ToolType.denoise),
-                              onPickFiles: () => _pickFiles(ToolType.denoise),
-                              onPickFolder: () => _pickFolder(ToolType.denoise),
-                              onClearAll: () =>
-                                  _clearToolList(ToolType.denoise),
-                              onRemoveItem: (id) {
-                                setState(() {
-                                  _denoiseItems.removeWhere((e) => e.id == id);
-                                  _denoiseStatuses.remove(id);
-                                });
-                              },
-                              onItemTap: _openMp3Info,
-                              onPresetChanged: (value) =>
-                                  setState(() => _denoisePreset = value),
-                              onOverwriteChanged: (value) => setState(
-                                () => _denoiseOverwriteOriginal = value,
-                              ),
-                              onPreserveFolderStructureChanged: (value) =>
-                                  setState(
-                                    () => _preserveFolderStructure = value,
+                                  onStart: _startTextFix,
+                                ),
+                                ExtractAudioView(
+                                  items: _extractItems,
+                                  itemStatuses: _extractStatuses,
+                                  bitrateKbps: _extractBitrateKbps,
+                                  saveBesideSource: _extractSaveBesideSource,
+                                  outputDir: _extractOutputDir,
+                                  preserveFolderStructure:
+                                      _preserveFolderStructure,
+                                  encodingStatusLabel:
+                                      widget.settings.encodingStatusLabel,
+                                  isRunning: _isRunning,
+                                  playingPath: _playingPath,
+                                  onTogglePlay: _togglePreview,
+                                  onFilesDropped: (paths) => _ingestPaths(
+                                    paths,
+                                    ToolType.extractAudio,
                                   ),
-                              onOpenSettings: () =>
-                                  _navigateToPage(_AppPage.settings),
-                              onPickOutputDir: _pickDenoiseOutputDir,
-                              onStart: _startDenoise,
-                            ),
-                            SettingsView(
-                              settings: widget.settings,
-                              envStatus: _envStatus,
-                              updateStatus: _updateStatus,
-                              isCheckingEnv: _isCheckingEnv,
-                              isCheckingUpdate: _isCheckingUpdate,
-                              isInstallingFfmpeg: _isInstallingFfmpeg,
-                              installMessage: _installMessage,
-                              backLabel: _settingsBackLabel,
-                              onBack: () => _navigateToPage(
-                                _previousPage == _AppPage.settings
-                                    ? _AppPage.normalize
-                                    : _previousPage,
-                              ),
-                              onSettingsChanged: (next) {
-                                widget.onSettingsChanged(next);
-                              },
-                              onRecheckFfmpeg: _detectFfmpegEnvironment,
-                              onCheckFfmpegUpdate: _checkFfmpegUpdate,
-                              onPickFfmpegDir: _pickFfmpegDirectory,
-                              onClearFfmpegDir: () {
-                                widget.onSettingsChanged(
-                                  widget.settings.copyWith(
-                                    clearCustomFfmpegDir: true,
+                                  onPickFiles: () =>
+                                      _pickFiles(ToolType.extractAudio),
+                                  onPickFolder: () =>
+                                      _pickFolder(ToolType.extractAudio),
+                                  onClearAll: () =>
+                                      _clearToolList(ToolType.extractAudio),
+                                  onRemoveItem: (id) {
+                                    setState(() {
+                                      _extractItems.removeWhere(
+                                        (e) => e.id == id,
+                                      );
+                                      _extractStatuses.remove(id);
+                                    });
+                                  },
+                                  onItemTap: _openMp3Info,
+                                  onBitrateChanged: (value) {
+                                    setState(() => _extractBitrateKbps = value);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastExtractBitrateKbps: value,
+                                      ),
+                                    );
+                                  },
+                                  onSaveBesideSourceChanged: (value) {
+                                    setState(
+                                      () => _extractSaveBesideSource = value,
+                                    );
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastExtractSaveBeside: value,
+                                      ),
+                                    );
+                                  },
+                                  onPreserveFolderStructureChanged: (value) =>
+                                      setState(
+                                        () => _preserveFolderStructure = value,
+                                      ),
+                                  onOpenSettings: () =>
+                                      _navigateToPage(_AppPage.settings),
+                                  onPickOutputDir: _pickExtractOutputDir,
+                                  onStart: _startExtractAudio,
+                                ),
+                                DenoiseView(
+                                  items: _denoiseItems,
+                                  itemStatuses: _denoiseStatuses,
+                                  preset: _denoisePreset,
+                                  overwriteOriginal: _denoiseOverwriteOriginal,
+                                  outputDir: _denoiseOutputDir,
+                                  preserveFolderStructure:
+                                      _preserveFolderStructure,
+                                  encodingStatusLabel:
+                                      widget.settings.encodingStatusLabel,
+                                  isRunning: _isRunning,
+                                  playingPath: _playingPath,
+                                  onTogglePlay: _togglePreview,
+                                  onFilesDropped: (paths) =>
+                                      _ingestPaths(paths, ToolType.denoise),
+                                  onPickFiles: () =>
+                                      _pickFiles(ToolType.denoise),
+                                  onPickFolder: () =>
+                                      _pickFolder(ToolType.denoise),
+                                  onClearAll: () =>
+                                      _clearToolList(ToolType.denoise),
+                                  onRemoveItem: (id) {
+                                    setState(() {
+                                      _denoiseItems.removeWhere(
+                                        (e) => e.id == id,
+                                      );
+                                      _denoiseStatuses.remove(id);
+                                    });
+                                  },
+                                  onItemTap: _openMp3Info,
+                                  onPresetChanged: (value) {
+                                    setState(() => _denoisePreset = value);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastDenoisePreset: value.name,
+                                      ),
+                                    );
+                                  },
+                                  onOverwriteChanged: (value) {
+                                    setState(
+                                      () => _denoiseOverwriteOriginal = value,
+                                    );
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastDenoiseOverwrite: value,
+                                      ),
+                                    );
+                                  },
+                                  onPreserveFolderStructureChanged: (value) =>
+                                      setState(
+                                        () => _preserveFolderStructure = value,
+                                      ),
+                                  onOpenSettings: () =>
+                                      _navigateToPage(_AppPage.settings),
+                                  onPickOutputDir: _pickDenoiseOutputDir,
+                                  onStart: _startDenoise,
+                                ),
+                                SettingsView(
+                                  settings: widget.settings,
+                                  envStatus: _envStatus,
+                                  updateStatus: _updateStatus,
+                                  isCheckingEnv: _isCheckingEnv,
+                                  isCheckingUpdate: _isCheckingUpdate,
+                                  isInstallingFfmpeg: _isInstallingFfmpeg,
+                                  installMessage: _installMessage,
+                                  backLabel: _settingsBackLabel,
+                                  onBack: () => _navigateToPage(
+                                    _previousPage == _AppPage.settings
+                                        ? _AppPage.normalize
+                                        : _previousPage,
                                   ),
-                                );
-                              },
-                              onAutoInstallFfmpeg: () =>
-                                  _autoInstallFfmpeg(isUpgrade: false),
-                              onUpgradeFfmpeg: () =>
-                                  _autoInstallFfmpeg(isUpgrade: true),
+                                  onSettingsChanged: (next) {
+                                    widget.onSettingsChanged(next);
+                                  },
+                                  onRecheckFfmpeg: _detectFfmpegEnvironment,
+                                  onCheckFfmpegUpdate: _checkFfmpegUpdate,
+                                  onPickFfmpegDir: _pickFfmpegDirectory,
+                                  onClearFfmpegDir: () {
+                                    widget.onSettingsChanged(
+                                      widget.settings.copyWith(
+                                        clearCustomFfmpegDir: true,
+                                      ),
+                                    );
+                                  },
+                                  onAutoInstallFfmpeg: () =>
+                                      _autoInstallFfmpeg(isUpgrade: false),
+                                  onUpgradeFfmpeg: () =>
+                                      _autoInstallFfmpeg(isUpgrade: true),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          BottomTaskBar(
+                            logService: _logService,
+                            activeSession: _activeSession,
+                            isRunning: _isRunning,
+                            statusSummary: _statusSummary,
+                            onCancelTask: _cancelActiveTask,
+                            playingFilePath: _playingPath,
+                            onStopPreview: _audioPreviewService.stop,
+                            lastOutputDir: _lastOutputDir,
+                            onOpenOutputDir: _openLastOutputFolder,
+                          ),
+                        ],
                       ),
-                      BottomTaskBar(
-                        logService: _logService,
-                        activeSession: _activeSession,
-                        isRunning: _isRunning,
-                        statusSummary: _statusSummary,
-                        onCancelTask: _cancelActiveTask,
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1806,9 +2030,10 @@ class _MainShellState extends State<MainShell> {
 
   Widget _buildSidebar(StudioPalette palette) {
     final ffmpegMissing = _envStatus != null && !_envStatus!.isReady;
+    final runningTool = _isRunning ? _activeSession?.toolType : null;
 
     return Container(
-      width: 210,
+      width: 214,
       decoration: BoxDecoration(
         color: palette.chromeBg,
         border: Border(right: BorderSide(color: palette.border, width: 1)),
@@ -1816,49 +2041,92 @@ class _MainShellState extends State<MainShell> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 14),
-          _buildSidebarGroupTitle(palette, '核心工具'),
-          const SizedBox(height: 4),
-          _buildNavItem(
-            palette: palette,
-            icon: LucideIcons.audioLines,
-            label: '音量平均化',
-            selected: _activePage == _AppPage.normalize,
-            onTap: () => _navigateToPage(_AppPage.normalize),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 12, bottom: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SidebarGroupHeader(
+                    palette: palette,
+                    title: '核心處理',
+                    expanded: _coreGroupExpanded,
+                    onToggle: () => setState(
+                      () => _coreGroupExpanded = !_coreGroupExpanded,
+                    ),
+                  ),
+                  if (_coreGroupExpanded) ...[
+                    SidebarNavItem(
+                      palette: palette,
+                      icon: LucideIcons.audioLines,
+                      label: '音量平均化',
+                      selected: _activePage == _AppPage.normalize,
+                      itemCount: _normalizeItems.length,
+                      isRunning: runningTool == ToolType.normalize,
+                      onTap: () => _navigateToPage(_AppPage.normalize),
+                    ),
+                    SidebarNavItem(
+                      palette: palette,
+                      icon: LucideIcons.listMusic,
+                      label: 'MP3 合併',
+                      selected: _activePage == _AppPage.merge,
+                      itemCount: _mergeItems.length,
+                      isRunning: runningTool == ToolType.merge,
+                      onTap: () => _navigateToPage(_AppPage.merge),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SidebarGroupHeader(
+                    palette: palette,
+                    title: '整理與修正',
+                    expanded: _fixGroupExpanded,
+                    onToggle: () =>
+                        setState(() => _fixGroupExpanded = !_fixGroupExpanded),
+                  ),
+                  if (_fixGroupExpanded)
+                    SidebarNavItem(
+                      palette: palette,
+                      icon: LucideIcons.languages,
+                      label: '編碼與繁簡修正',
+                      selected: _activePage == _AppPage.textFix,
+                      itemCount: _textFixItems.length,
+                      isRunning: runningTool == ToolType.textFix,
+                      onTap: () => _navigateToPage(_AppPage.textFix),
+                    ),
+                  const SizedBox(height: 12),
+                  SidebarGroupHeader(
+                    palette: palette,
+                    title: '擴充轉換',
+                    expanded: _extraGroupExpanded,
+                    onToggle: () => setState(
+                      () => _extraGroupExpanded = !_extraGroupExpanded,
+                    ),
+                  ),
+                  if (_extraGroupExpanded) ...[
+                    SidebarNavItem(
+                      palette: palette,
+                      icon: LucideIcons.clapperboard,
+                      label: '影片抽音訊',
+                      selected: _activePage == _AppPage.extractAudio,
+                      itemCount: _extractItems.length,
+                      isRunning: runningTool == ToolType.extractAudio,
+                      onTap: () => _navigateToPage(_AppPage.extractAudio),
+                    ),
+                    SidebarNavItem(
+                      palette: palette,
+                      icon: LucideIcons.sparkles,
+                      label: '簡易降噪',
+                      selected: _activePage == _AppPage.denoise,
+                      itemCount: _denoiseItems.length,
+                      isRunning: runningTool == ToolType.denoise,
+                      onTap: () => _navigateToPage(_AppPage.denoise),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-          _buildNavItem(
-            palette: palette,
-            icon: LucideIcons.listMusic,
-            label: 'MP3 合併',
-            selected: _activePage == _AppPage.merge,
-            onTap: () => _navigateToPage(_AppPage.merge),
-          ),
-          _buildNavItem(
-            palette: palette,
-            icon: LucideIcons.languages,
-            label: '編碼與繁簡修正',
-            selected: _activePage == _AppPage.textFix,
-            onTap: () => _navigateToPage(_AppPage.textFix),
-          ),
-          const SizedBox(height: 20),
-          _buildSidebarGroupTitle(palette, '擴充工具'),
-          const SizedBox(height: 4),
-          _buildNavItem(
-            palette: palette,
-            icon: LucideIcons.clapperboard,
-            label: '影片抽音訊',
-            selected: _activePage == _AppPage.extractAudio,
-            onTap: () => _navigateToPage(_AppPage.extractAudio),
-          ),
-          _buildNavItem(
-            palette: palette,
-            icon: LucideIcons.sparkles,
-            label: '簡易降噪',
-            selected: _activePage == _AppPage.denoise,
-            onTap: () => _navigateToPage(_AppPage.denoise),
-          ),
-          const Spacer(),
-          _buildNavItem(
+          SidebarNavItem(
             palette: palette,
             icon: LucideIcons.settings,
             label: '設定',
@@ -1892,110 +2160,6 @@ class _MainShellState extends State<MainShell> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildSidebarGroupTitle(StudioPalette palette, String title) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontFamily: StudioTypography.defaultFontFamily,
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-          color: palette.textMuted,
-          letterSpacing: 0.4,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem({
-    required StudioPalette palette,
-    required IconData icon,
-    required String label,
-    required bool selected,
-    bool disabled = false,
-    String? badgeText,
-    Color? badgeColor,
-    VoidCallback? onTap,
-  }) {
-    return GestureDetector(
-      onTap: disabled ? null : onTap,
-      child: MouseRegion(
-        cursor: disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
-        child: Container(
-          height: 36,
-          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-          decoration: BoxDecoration(
-            color: selected ? palette.hoverBg : const Color(0x00000000),
-            borderRadius: BorderRadius.circular(5),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 3,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: selected ? palette.accent : const Color(0x00000000),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Icon(
-                icon,
-                size: 15,
-                color: disabled
-                    ? palette.textMuted
-                    : (selected ? palette.accent : palette.textSecondary),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: StudioTypography.defaultFontFamily,
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-                    color: disabled
-                        ? palette.textMuted
-                        : (selected
-                              ? palette.textPrimary
-                              : palette.textSecondary),
-                  ),
-                ),
-              ),
-              if (badgeText != null)
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.surfaceBg,
-                    borderRadius: BorderRadius.circular(3),
-                    border: Border.all(
-                      color: badgeColor ?? palette.border,
-                      width: 1,
-                    ),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: TextStyle(
-                      fontFamily: StudioTypography.defaultFontFamily,
-                      fontSize: 10,
-                      color: badgeColor ?? palette.textMuted,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }

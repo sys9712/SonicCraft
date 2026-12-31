@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/models/audio_file_item.dart';
 import '../../core/models/task_session.dart';
 import '../../core/utils/time_formatter.dart';
+import '../queue/list_filter_toolbar.dart';
 import '../queue/mp3_info_dialog.dart';
 
 /// 工具 1：音量平均化（Batch Loudness Normalizer）工作區。
@@ -21,6 +22,8 @@ class NormalizeView extends StatefulWidget {
     required this.preserveFolderStructure,
     required this.encodingStatusLabel,
     required this.isRunning,
+    this.playingPath,
+    this.onTogglePlay,
     required this.onFilesDropped,
     required this.onPickFiles,
     required this.onPickFolder,
@@ -43,6 +46,8 @@ class NormalizeView extends StatefulWidget {
   final bool preserveFolderStructure;
   final String encodingStatusLabel;
   final bool isRunning;
+  final String? playingPath;
+  final ValueChanged<String>? onTogglePlay;
 
   final ValueChanged<List<String>> onFilesDropped;
   final VoidCallback onPickFiles;
@@ -63,6 +68,9 @@ class NormalizeView extends StatefulWidget {
 
 class _NormalizeViewState extends State<NormalizeView> {
   bool _isDragging = false;
+  String _searchQuery = '';
+  ListSortField _sortField = ListSortField.original;
+  bool _ascending = true;
 
   static const List<double> _lufsPresets = <double>[-14.0, -16.0, -18.0, -23.0];
 
@@ -428,8 +436,25 @@ class _NormalizeViewState extends State<NormalizeView> {
   }
 
   Widget _buildFileTable(StudioPalette palette) {
+    final visibleItems = filterAndSortItems(
+      items: widget.items,
+      query: _searchQuery,
+      sortField: _sortField,
+      ascending: _ascending,
+      statuses: widget.itemStatuses,
+    );
     return Column(
       children: [
+        ListFilterToolbar(
+          query: _searchQuery,
+          sortField: _sortField,
+          ascending: _ascending,
+          totalCount: widget.items.length,
+          shownCount: visibleItems.length,
+          onQueryChanged: (q) => setState(() => _searchQuery = q),
+          onSortFieldChanged: (f) => setState(() => _sortField = f),
+          onToggleAscending: () => setState(() => _ascending = !_ascending),
+        ),
         Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -457,16 +482,16 @@ class _NormalizeViewState extends State<NormalizeView> {
                 width: 86,
                 child: _headerText('狀態', palette, alignRight: true),
               ),
-              const SizedBox(width: 34),
+              const SizedBox(width: 62),
             ],
           ),
         ),
         Expanded(
           child: ListView.builder(
-            itemCount: widget.items.length,
+            itemCount: visibleItems.length,
             itemExtent: 38,
             itemBuilder: (context, index) {
-              final item = widget.items[index];
+              final item = visibleItems[index];
               final taskStatus = widget.itemStatuses[item.id];
               return GestureDetector(
                 onTap: () => widget.onItemTap(item),
@@ -540,8 +565,14 @@ class _NormalizeViewState extends State<NormalizeView> {
                             child: _buildStatusLabel(palette, item, taskStatus),
                           ),
                         ),
+                        const SizedBox(width: 6),
+                        if (widget.onTogglePlay != null)
+                          PlayPreviewButton(
+                            isPlaying: widget.playingPath == item.path,
+                            onTap: () => widget.onTogglePlay!(item.path),
+                          ),
                         SizedBox(
-                          width: 34,
+                          width: 30,
                           child: Align(
                             alignment: Alignment.centerRight,
                             child: GestureDetector(

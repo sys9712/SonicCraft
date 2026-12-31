@@ -20,6 +20,10 @@ class BottomTaskBar extends StatefulWidget {
     required this.isRunning,
     required this.statusSummary,
     required this.onCancelTask,
+    this.playingFilePath,
+    this.onStopPreview,
+    this.lastOutputDir,
+    this.onOpenOutputDir,
   });
 
   final LogService logService;
@@ -27,6 +31,10 @@ class BottomTaskBar extends StatefulWidget {
   final bool isRunning;
   final String statusSummary;
   final VoidCallback onCancelTask;
+  final String? playingFilePath;
+  final VoidCallback? onStopPreview;
+  final String? lastOutputDir;
+  final VoidCallback? onOpenOutputDir;
 
   @override
   State<BottomTaskBar> createState() => _BottomTaskBarState();
@@ -147,6 +155,84 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
                       style: StudioTypography.tabular(
                         fontSize: 11.5,
                         color: palette.textPrimary,
+                      ),
+                    ),
+                  ],
+                  if (widget.playingFilePath != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.accentSoft,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: palette.accent.withValues(alpha: 0.35),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.volume2,
+                            size: 11,
+                            color: palette.accent,
+                          ),
+                          const SizedBox(width: 4),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 140),
+                            child: Text(
+                              p.basename(widget.playingFilePath!),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: StudioTypography.defaultFontFamily,
+                                fontSize: 11,
+                                color: palette.accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          GestureDetector(
+                            onTap: widget.onStopPreview,
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: Icon(
+                                LucideIcons.square,
+                                size: 9.5,
+                                color: palette.accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (!widget.isRunning &&
+                      widget.lastOutputDir != null &&
+                      widget.lastOutputDir!.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    ShadButton.outline(
+                      size: ShadButtonSize.sm,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      onPressed: widget.onOpenOutputDir,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.folderOpen,
+                            size: 11.5,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          const Text('開啟輸出資料夾', style: TextStyle(fontSize: 11)),
+                        ],
                       ),
                     ),
                   ],

@@ -17,6 +17,17 @@ class AppSettings {
     this.fixFolderNames = false,
     this.preserveFolderStructure = true,
     this.minimizeToTrayOnClose = false,
+    this.lastTargetLufs = -16.0,
+    this.lastNormalizeOverwrite = true,
+    this.lastNormalizeOutputDir,
+    this.lastMergeGapSeconds = 0.0,
+    this.lastMergeNormalizeBefore = false,
+    this.lastExtractBitrateKbps = 192,
+    this.lastExtractSaveBeside = true,
+    this.lastExtractOutputDir,
+    this.lastDenoisePreset = 'lightNoise',
+    this.lastDenoiseOverwrite = true,
+    this.lastDenoiseOutputDir,
   });
 
   final String themeId;
@@ -42,6 +53,19 @@ class AppSettings {
   /// 點選視窗關閉按鈕時是否縮至系統匣而非結束程式。
   final bool minimizeToTrayOnClose;
 
+  // 記憶上次工具參數
+  final double lastTargetLufs;
+  final bool lastNormalizeOverwrite;
+  final String? lastNormalizeOutputDir;
+  final double lastMergeGapSeconds;
+  final bool lastMergeNormalizeBefore;
+  final int lastExtractBitrateKbps;
+  final bool lastExtractSaveBeside;
+  final String? lastExtractOutputDir;
+  final String lastDenoisePreset;
+  final bool lastDenoiseOverwrite;
+  final String? lastDenoiseOutputDir;
+
   double get textScaleFactor => (uiFontSize / 13.0).clamp(0.85, 1.35);
 
   /// 供主頁唯讀顯示的目前編碼設定摘要。
@@ -66,6 +90,17 @@ class AppSettings {
     bool? fixFolderNames,
     bool? preserveFolderStructure,
     bool? minimizeToTrayOnClose,
+    double? lastTargetLufs,
+    bool? lastNormalizeOverwrite,
+    String? lastNormalizeOutputDir,
+    double? lastMergeGapSeconds,
+    bool? lastMergeNormalizeBefore,
+    int? lastExtractBitrateKbps,
+    bool? lastExtractSaveBeside,
+    String? lastExtractOutputDir,
+    String? lastDenoisePreset,
+    bool? lastDenoiseOverwrite,
+    String? lastDenoiseOutputDir,
   }) {
     return AppSettings(
       themeId: themeId ?? this.themeId,
@@ -80,6 +115,22 @@ class AppSettings {
           preserveFolderStructure ?? this.preserveFolderStructure,
       minimizeToTrayOnClose:
           minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
+      lastTargetLufs: lastTargetLufs ?? this.lastTargetLufs,
+      lastNormalizeOverwrite:
+          lastNormalizeOverwrite ?? this.lastNormalizeOverwrite,
+      lastNormalizeOutputDir:
+          lastNormalizeOutputDir ?? this.lastNormalizeOutputDir,
+      lastMergeGapSeconds: lastMergeGapSeconds ?? this.lastMergeGapSeconds,
+      lastMergeNormalizeBefore:
+          lastMergeNormalizeBefore ?? this.lastMergeNormalizeBefore,
+      lastExtractBitrateKbps:
+          lastExtractBitrateKbps ?? this.lastExtractBitrateKbps,
+      lastExtractSaveBeside:
+          lastExtractSaveBeside ?? this.lastExtractSaveBeside,
+      lastExtractOutputDir: lastExtractOutputDir ?? this.lastExtractOutputDir,
+      lastDenoisePreset: lastDenoisePreset ?? this.lastDenoisePreset,
+      lastDenoiseOverwrite: lastDenoiseOverwrite ?? this.lastDenoiseOverwrite,
+      lastDenoiseOutputDir: lastDenoiseOutputDir ?? this.lastDenoiseOutputDir,
     );
   }
 
@@ -93,6 +144,17 @@ class AppSettings {
       'fixFolderNames': fixFolderNames,
       'preserveFolderStructure': preserveFolderStructure,
       'minimizeToTrayOnClose': minimizeToTrayOnClose,
+      'lastTargetLufs': lastTargetLufs,
+      'lastNormalizeOverwrite': lastNormalizeOverwrite,
+      'lastNormalizeOutputDir': lastNormalizeOutputDir,
+      'lastMergeGapSeconds': lastMergeGapSeconds,
+      'lastMergeNormalizeBefore': lastMergeNormalizeBefore,
+      'lastExtractBitrateKbps': lastExtractBitrateKbps,
+      'lastExtractSaveBeside': lastExtractSaveBeside,
+      'lastExtractOutputDir': lastExtractOutputDir,
+      'lastDenoisePreset': lastDenoisePreset,
+      'lastDenoiseOverwrite': lastDenoiseOverwrite,
+      'lastDenoiseOutputDir': lastDenoiseOutputDir,
     };
   }
 
@@ -109,6 +171,20 @@ class AppSettings {
       fixFolderNames: json['fixFolderNames'] as bool? ?? false,
       preserveFolderStructure: json['preserveFolderStructure'] as bool? ?? true,
       minimizeToTrayOnClose: json['minimizeToTrayOnClose'] as bool? ?? false,
+      lastTargetLufs: (json['lastTargetLufs'] as num?)?.toDouble() ?? -16.0,
+      lastNormalizeOverwrite: json['lastNormalizeOverwrite'] as bool? ?? true,
+      lastNormalizeOutputDir: json['lastNormalizeOutputDir'] as String?,
+      lastMergeGapSeconds:
+          (json['lastMergeGapSeconds'] as num?)?.toDouble() ?? 0.0,
+      lastMergeNormalizeBefore:
+          json['lastMergeNormalizeBefore'] as bool? ?? false,
+      lastExtractBitrateKbps:
+          (json['lastExtractBitrateKbps'] as num?)?.toInt() ?? 192,
+      lastExtractSaveBeside: json['lastExtractSaveBeside'] as bool? ?? true,
+      lastExtractOutputDir: json['lastExtractOutputDir'] as String?,
+      lastDenoisePreset: json['lastDenoisePreset'] as String? ?? 'lightNoise',
+      lastDenoiseOverwrite: json['lastDenoiseOverwrite'] as bool? ?? true,
+      lastDenoiseOutputDir: json['lastDenoiseOutputDir'] as String?,
     );
   }
 }

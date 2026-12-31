@@ -63,6 +63,10 @@ class BinaryLocator {
   static String resolveFfprobe({String? customDir}) =>
       _resolveBinary('ffprobe', customDir: customDir ?? customDirectory);
 
+  /// 解析 `ffplay` 可執行檔路徑：手動目錄 → 隨 App 打包 → 系統 PATH。
+  static String resolveFfplay({String? customDir}) =>
+      _resolveBinary('ffplay', customDir: customDir ?? customDirectory);
+
   static String _resolveBinary(String baseName, {String? customDir}) {
     final exeName = Platform.isWindows ? '$baseName.exe' : baseName;
     final exeDir = p.dirname(Platform.resolvedExecutable);

@@ -4,11 +4,25 @@ import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
+import 'core/services/single_instance_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  SingleInstanceService? singleInstance;
   if (Platform.isMacOS || Platform.isWindows || Platform.isLinux) {
+    singleInstance = SingleInstanceService();
+    final isPrimary = await singleInstance.acquireOrNotifyExisting(
+      onActivateRequested: () {
+        final window = WindowManager.instance.getCurrent();
+        window?.show();
+        window?.focus();
+      },
+    );
+    if (!isPrimary) {
+      exit(0);
+    }
+
     final window = WindowManager.instance.getCurrent();
     if (window != null) {
       window.title = '音律工坊 · SonicCraft';
@@ -22,5 +36,5 @@ Future<void> main() async {
     }
   }
 
-  runApp(const Mp3ToolboxApp());
+  runApp(Mp3ToolboxApp(singleInstanceService: singleInstance));
 }

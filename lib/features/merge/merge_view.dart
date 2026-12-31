@@ -26,7 +26,7 @@ class MergeView extends StatefulWidget {
     required this.items,
     required this.sortMode,
     required this.normalizeBeforeMerge,
-    required this.fixEncodingAndTags,
+    required this.encodingStatusLabel,
     required this.isRunning,
     required this.onFilesDropped,
     required this.onPickFiles,
@@ -37,14 +37,14 @@ class MergeView extends StatefulWidget {
     required this.onReorder,
     required this.onSortModeChanged,
     required this.onNormalizeBeforeMergeChanged,
-    required this.onFixEncodingAndTagsChanged,
+    required this.onOpenSettings,
     required this.onStart,
   });
 
   final List<AudioFileItem> items;
   final MergeSortMode sortMode;
   final bool normalizeBeforeMerge;
-  final bool fixEncodingAndTags;
+  final String encodingStatusLabel;
   final bool isRunning;
 
   final ValueChanged<List<String>> onFilesDropped;
@@ -56,7 +56,7 @@ class MergeView extends StatefulWidget {
   final void Function(int oldIndex, int newIndex) onReorder;
   final ValueChanged<MergeSortMode> onSortModeChanged;
   final ValueChanged<bool> onNormalizeBeforeMergeChanged;
-  final ValueChanged<bool> onFixEncodingAndTagsChanged;
+  final VoidCallback onOpenSettings;
   final VoidCallback onStart;
 
   @override
@@ -245,21 +245,41 @@ class _MergeViewState extends State<MergeView> {
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
-              ShadCheckbox(
-                value: widget.fixEncodingAndTags,
-                enabled: !widget.isRunning,
-                onChanged: widget.onFixEncodingAndTagsChanged,
-                label: Text(
-                  '修正章節編碼/繁簡',
-                  style: TextStyle(
-                    fontFamily: StudioTypography.defaultFontFamily,
-                    fontSize: 12,
-                    color: palette.textPrimary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: GestureDetector(
+                    onTap: widget.onOpenSettings,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.surfaceBg,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: palette.border, width: 1),
+                        ),
+                        child: Text(
+                          widget.encodingStatusLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: StudioTypography.defaultFontFamily,
+                            fontSize: 11.5,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               if (widget.items.isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -282,7 +302,7 @@ class _MergeViewState extends State<MergeView> {
                     ),
                   ),
                 ),
-              const Spacer(),
+              const SizedBox(width: 10),
               ShadButton(
                 size: ShadButtonSize.sm,
                 enabled: canRun,

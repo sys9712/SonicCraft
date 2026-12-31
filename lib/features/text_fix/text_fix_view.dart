@@ -301,7 +301,7 @@ class _TextFixViewState extends State<TextFixView> {
           ),
           const SizedBox(height: 6),
           Text(
-            '支援 Big5 / GBK / GB18030 / Latin-1 亂碼自動轉 UTF-8，並可選簡體轉繁體；標籤重寫全程經 .tmp.mp3 安全替換',
+            '支援中文 Big5 / GBK / GB18030 與日文 Shift_JIS / EUC-JP（含雙重亂碼）自動轉 UTF-8，並可選簡體轉繁體（自動略過日文）；標籤重寫全程經 .tmp.mp3 安全替換',
             style: TextStyle(
               fontFamily: StudioTypography.defaultFontFamily,
               fontSize: 12,

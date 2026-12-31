@@ -44,6 +44,7 @@ dependencies:
   file_picker: ^7.0.2
   chinese_codec: ^0.1.4
   nativeapi: ^0.6.4
+  charset: ^2.0.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

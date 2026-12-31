@@ -156,25 +156,58 @@ class PathUtils {
     return targetPath;
   }
 
-  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `.mp3` 檔案路徑清單。
-  static Future<List<String>> collectMp3Files(
+  /// 計算另存至指定輸出目錄時的最終路徑（保留原始資料夾結構或扁平放置）。
+  ///
+  /// - [preserveStructure] 為 `false` 或 [sourceRootDir] 為 null 時，直接輸出為 `<outputDir>/<targetFileName>`。
+  /// - 若 [includeRootFolderName] 為 `true`（多資料夾同時拖入時防撞名），會加上頂層資料夾名稱。
+  static String buildPreservedOutputPath({
+    required String sourcePath,
+    required String outputDir,
+    required String targetFileName,
+    String? sourceRootDir,
+    bool preserveStructure = true,
+    bool includeRootFolderName = false,
+  }) {
+    if (!preserveStructure ||
+        sourceRootDir == null ||
+        sourceRootDir.trim().isEmpty) {
+      return p.join(outputDir, targetFileName);
+    }
+
+    final relDir = p.dirname(p.relative(sourcePath, from: sourceRootDir));
+    final safeRelDir = (relDir == '.' || relDir.startsWith('..')) ? '' : relDir;
+
+    final segments = <String>[
+      outputDir,
+      if (includeRootFolderName) p.basename(sourceRootDir),
+      if (safeRelDir.isNotEmpty) safeRelDir,
+      targetFileName,
+    ];
+    return p.joinAll(segments);
+  }
+
+  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `(path, sourceRootDir)` 清單。
+  static Future<List<({String path, String? sourceRootDir})>> collectMp3Entries(
     Iterable<String> inputPaths,
   ) async {
     final seen = <String>{};
-    final result = <String>[];
+    final result = <({String path, String? sourceRootDir})>[];
 
-    void addIfValid(String filePath) {
+    void addIfValid(String filePath, String? rootDir) {
       if (!isMp3File(filePath)) return;
       final canonical = p.canonicalize(filePath);
       if (seen.add(canonical)) {
-        result.add(p.normalize(filePath));
+        result.add((
+          path: p.normalize(filePath),
+          sourceRootDir: rootDir != null ? p.normalize(rootDir) : null,
+        ));
       }
     }
 
     for (final rawPath in inputPaths) {
       final type = await FileSystemEntity.type(rawPath);
       if (type == FileSystemEntityType.file) {
-        addIfValid(rawPath);
+        addIfValid(rawPath, null);
       } else if (type == FileSystemEntityType.directory) {
         final dir = Directory(rawPath);
         await for (final entity in dir.list(
@@ -182,12 +215,20 @@ class PathUtils {
           followLinks: false,
         )) {
           if (entity is File) {
-            addIfValid(entity.path);
+            addIfValid(entity.path, rawPath);
           }
         }
       }
     }
 
     return result;
+  }
+
+  /// 遞迴展開拖入的檔案與資料夾路徑，回傳去重後的 `.mp3` 檔案路徑清單。
+  static Future<List<String>> collectMp3Files(
+    Iterable<String> inputPaths,
+  ) async {
+    final entries = await collectMp3Entries(inputPaths);
+    return entries.map((e) => e.path).toList();
   }
 }

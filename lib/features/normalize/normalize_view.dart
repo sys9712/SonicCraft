@@ -18,7 +18,8 @@ class NormalizeView extends StatefulWidget {
     required this.targetLufs,
     required this.overwriteOriginal,
     required this.outputDir,
-    required this.fixEncodingAndTags,
+    required this.preserveFolderStructure,
+    required this.encodingStatusLabel,
     required this.isRunning,
     required this.onFilesDropped,
     required this.onPickFiles,
@@ -28,7 +29,8 @@ class NormalizeView extends StatefulWidget {
     required this.onItemTap,
     required this.onTargetLufsChanged,
     required this.onOverwriteChanged,
-    required this.onFixEncodingAndTagsChanged,
+    required this.onPreserveFolderStructureChanged,
+    required this.onOpenSettings,
     required this.onPickOutputDir,
     required this.onStart,
   });
@@ -38,7 +40,8 @@ class NormalizeView extends StatefulWidget {
   final double targetLufs;
   final bool overwriteOriginal;
   final String? outputDir;
-  final bool fixEncodingAndTags;
+  final bool preserveFolderStructure;
+  final String encodingStatusLabel;
   final bool isRunning;
 
   final ValueChanged<List<String>> onFilesDropped;
@@ -49,7 +52,8 @@ class NormalizeView extends StatefulWidget {
   final ValueChanged<AudioFileItem> onItemTap;
   final ValueChanged<double> onTargetLufsChanged;
   final ValueChanged<bool> onOverwriteChanged;
-  final ValueChanged<bool> onFixEncodingAndTagsChanged;
+  final ValueChanged<bool> onPreserveFolderStructureChanged;
+  final VoidCallback onOpenSettings;
   final VoidCallback onPickOutputDir;
   final VoidCallback onStart;
 
@@ -263,7 +267,7 @@ class _NormalizeViewState extends State<NormalizeView> {
               ),
               const SizedBox(width: 6),
               SizedBox(
-                width: 170,
+                width: 212,
                 child: ShadSelect<bool>(
                   enabled: !widget.isRunning,
                   initialValue: widget.overwriteOriginal,
@@ -272,6 +276,9 @@ class _NormalizeViewState extends State<NormalizeView> {
                   },
                   selectedOptionBuilder: (context, value) => Text(
                     value ? '覆蓋原檔（安全暫存）' : '另存至指定目錄',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: StudioTypography.defaultFontFamily,
                       fontSize: 12,
@@ -279,8 +286,14 @@ class _NormalizeViewState extends State<NormalizeView> {
                     ),
                   ),
                   options: const [
-                    ShadOption<bool>(value: true, child: Text('覆蓋原檔（安全暫存）')),
-                    ShadOption<bool>(value: false, child: Text('另存至指定目錄')),
+                    ShadOption<bool>(
+                      value: true,
+                      child: Text('覆蓋原檔（安全暫存）', maxLines: 1, softWrap: false),
+                    ),
+                    ShadOption<bool>(
+                      value: false,
+                      child: Text('另存至指定目錄', maxLines: 1, softWrap: false),
+                    ),
                   ],
                 ),
               ),
@@ -292,32 +305,69 @@ class _NormalizeViewState extends State<NormalizeView> {
                   onPressed: widget.onPickOutputDir,
                   leading: const Icon(LucideIcons.folderOutput, size: 13),
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 120),
+                    constraints: const BoxConstraints(maxWidth: 112),
                     child: Text(
                       widget.outputDir != null && widget.outputDir!.isNotEmpty
                           ? p.basename(widget.outputDir!)
                           : '選擇目錄',
                       maxLines: 1,
+                      softWrap: false,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
+                ShadCheckbox(
+                  value: widget.preserveFolderStructure,
+                  enabled: !widget.isRunning,
+                  onChanged: widget.onPreserveFolderStructureChanged,
+                  label: Text(
+                    '保留資料夾結構',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontFamily: StudioTypography.defaultFontFamily,
+                      fontSize: 11.5,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
               ],
-              const SizedBox(width: 12),
-              ShadCheckbox(
-                value: widget.fixEncodingAndTags,
-                enabled: !widget.isRunning,
-                onChanged: widget.onFixEncodingAndTagsChanged,
-                label: Text(
-                  '修正編碼/繁簡',
-                  style: TextStyle(
-                    fontFamily: StudioTypography.defaultFontFamily,
-                    fontSize: 12,
-                    color: palette.textPrimary,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: GestureDetector(
+                    onTap: widget.onOpenSettings,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.surfaceBg,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: palette.border, width: 1),
+                        ),
+                        child: Text(
+                          widget.encodingStatusLabel,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: StudioTypography.defaultFontFamily,
+                            fontSize: 11.5,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 10),
               ShadButton(
                 size: ShadButtonSize.sm,
                 enabled: canRun,

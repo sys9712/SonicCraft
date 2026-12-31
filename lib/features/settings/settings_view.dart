@@ -11,27 +11,35 @@ class SettingsView extends StatelessWidget {
     super.key,
     required this.settings,
     required this.envStatus,
+    required this.updateStatus,
     required this.isCheckingEnv,
+    required this.isCheckingUpdate,
     required this.isInstallingFfmpeg,
     required this.installMessage,
     required this.onSettingsChanged,
     required this.onRecheckFfmpeg,
+    required this.onCheckFfmpegUpdate,
     required this.onPickFfmpegDir,
     required this.onClearFfmpegDir,
     required this.onAutoInstallFfmpeg,
+    required this.onUpgradeFfmpeg,
   });
 
   final AppSettings settings;
   final FfmpegEnvironmentStatus? envStatus;
+  final FfmpegUpdateStatus? updateStatus;
   final bool isCheckingEnv;
+  final bool isCheckingUpdate;
   final bool isInstallingFfmpeg;
   final String? installMessage;
 
   final ValueChanged<AppSettings> onSettingsChanged;
   final VoidCallback onRecheckFfmpeg;
+  final VoidCallback onCheckFfmpegUpdate;
   final VoidCallback onPickFfmpegDir;
   final VoidCallback onClearFfmpegDir;
   final VoidCallback onAutoInstallFfmpeg;
+  final VoidCallback onUpgradeFfmpeg;
 
   static const List<double> _fontSizePresets = <double>[
     11.0,
@@ -147,6 +155,21 @@ class SettingsView extends StatelessWidget {
                               ),
                               ShadButton.outline(
                                 size: ShadButtonSize.sm,
+                                enabled:
+                                    !isCheckingUpdate &&
+                                    !isInstallingFfmpeg &&
+                                    (envStatus?.isReady ?? false),
+                                onPressed: onCheckFfmpegUpdate,
+                                leading: const Icon(
+                                  LucideIcons.search,
+                                  size: 13,
+                                ),
+                                child: Text(
+                                  isCheckingUpdate ? '檢查中...' : '檢查更新',
+                                ),
+                              ),
+                              ShadButton.outline(
+                                size: ShadButtonSize.sm,
                                 enabled: !isInstallingFfmpeg,
                                 onPressed: onPickFfmpegDir,
                                 leading: const Icon(
@@ -155,23 +178,54 @@ class SettingsView extends StatelessWidget {
                                 ),
                                 child: const Text('手動選取安裝目錄'),
                               ),
-                              ShadButton(
-                                size: ShadButtonSize.sm,
-                                enabled: !isInstallingFfmpeg && !isCheckingEnv,
-                                onPressed: onAutoInstallFfmpeg,
-                                leading: const Icon(
-                                  LucideIcons.download,
-                                  size: 13,
+                              if (updateStatus?.updateAvailable == true)
+                                ShadButton(
+                                  size: ShadButtonSize.sm,
+                                  enabled:
+                                      !isInstallingFfmpeg && !isCheckingEnv,
+                                  onPressed: onUpgradeFfmpeg,
+                                  leading: const Icon(
+                                    LucideIcons.arrowUpCircle,
+                                    size: 13,
+                                  ),
+                                  child: Text(
+                                    isInstallingFfmpeg ? '更新中...' : '更新 FFmpeg',
+                                  ),
+                                )
+                              else
+                                ShadButton(
+                                  size: ShadButtonSize.sm,
+                                  enabled:
+                                      !isInstallingFfmpeg && !isCheckingEnv,
+                                  onPressed: onAutoInstallFfmpeg,
+                                  leading: const Icon(
+                                    LucideIcons.download,
+                                    size: 13,
+                                  ),
+                                  child: Text(
+                                    isInstallingFfmpeg
+                                        ? '安裝中...'
+                                        : '自動安裝 FFmpeg',
+                                  ),
                                 ),
-                                child: Text(
-                                  isInstallingFfmpeg ? '安裝中...' : '自動安裝 FFmpeg',
-                                ),
-                              ),
                             ],
                           ),
+                          if (updateStatus != null &&
+                              updateStatus!.message.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              updateStatus!.message,
+                              style: StudioTypography.tabular(
+                                fontSize: 11.5,
+                                color: updateStatus!.updateAvailable
+                                    ? palette.warning
+                                    : palette.textSecondary,
+                              ),
+                            ),
+                          ],
                           if (installMessage != null &&
                               installMessage!.isNotEmpty) ...[
-                            const SizedBox(height: 10),
+                            const SizedBox(height: 6),
                             Text(
                               installMessage!,
                               style: TextStyle(
@@ -294,25 +348,60 @@ class SettingsView extends StatelessWidget {
 
                     const SizedBox(height: 16),
 
-                    // 區塊 4：檔案／標籤編碼與繁簡設定
+                    // 區塊 4：檔案／標籤編碼與輸出結構設定
                     _SectionCard(
                       palette: palette,
                       icon: LucideIcons.languages,
                       title: '檔名與 ID3 標籤編碼',
-                      subtitle: '非 UTF-8 編碼（Big5 / GBK / GB18030 / Latin-1 亂碼）一律自動修復為 UTF-8。',
-                      child: ShadCheckbox(
-                        value: settings.autoConvertS2T,
-                        onChanged: (v) => onSettingsChanged(
-                          settings.copyWith(autoConvertS2T: v),
-                        ),
-                        label: Text(
-                          '偵測到簡體中文時，自動轉換為繁體中文',
-                          style: TextStyle(
-                            fontFamily: StudioTypography.defaultFontFamily,
-                            fontSize: 12.5,
-                            color: palette.textPrimary,
+                      subtitle: '非 UTF-8 編碼（Big5 / GBK / GB18030 / 日文 Shift_JIS / EUC-JP 與雙重亂碼）會自動辨識並修復為 UTF-8；日文內容自動跳過簡轉繁。',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ShadCheckbox(
+                            value: settings.applyTextFixInTools,
+                            onChanged: (v) => onSettingsChanged(
+                              settings.copyWith(applyTextFixInTools: v),
+                            ),
+                            label: Text(
+                              '在「音量平均化／MP3 合併」執行時同步套用編碼與繁簡修正',
+                              style: TextStyle(
+                                fontFamily: StudioTypography.defaultFontFamily,
+                                fontSize: 12.5,
+                                color: palette.textPrimary,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 10),
+                          ShadCheckbox(
+                            value: settings.autoConvertS2T,
+                            onChanged: (v) => onSettingsChanged(
+                              settings.copyWith(autoConvertS2T: v),
+                            ),
+                            label: Text(
+                              '偵測到簡體中文時，自動轉換為繁體中文（日文會自動略過）',
+                              style: TextStyle(
+                                fontFamily: StudioTypography.defaultFontFamily,
+                                fontSize: 12.5,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ShadCheckbox(
+                            value: settings.preserveFolderStructure,
+                            onChanged: (v) => onSettingsChanged(
+                              settings.copyWith(preserveFolderStructure: v),
+                            ),
+                            label: Text(
+                              '另存至指定目錄時，預設保留原始資料夾結構（不全部混在一起）',
+                              style: TextStyle(
+                                fontFamily: StudioTypography.defaultFontFamily,
+                                fontSize: 12.5,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
 

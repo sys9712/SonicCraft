@@ -16,6 +16,7 @@ import '../core/services/ffmpeg_service.dart';
 import '../core/services/ffprobe_service.dart';
 import '../core/services/log_service.dart';
 import '../core/services/session_service.dart';
+import '../core/services/single_instance_service.dart';
 import '../core/services/task_engine.dart';
 import '../core/services/tray_service.dart';
 import '../core/utils/natural_sort.dart';
@@ -33,7 +34,9 @@ enum _AppPage { normalize, merge, textFix, settings }
 
 /// 音律工坊 · SonicCraft 應用程式根節點（支援 10 種主題與全域字型縮放）。
 class Mp3ToolboxApp extends StatefulWidget {
-  const Mp3ToolboxApp({super.key});
+  const Mp3ToolboxApp({super.key, this.singleInstanceService});
+
+  final SingleInstanceService? singleInstanceService;
 
   @override
   State<Mp3ToolboxApp> createState() => _Mp3ToolboxAppState();
@@ -86,6 +89,7 @@ class _Mp3ToolboxAppState extends State<Mp3ToolboxApp> {
         home: MainShell(
           settings: _settings,
           onSettingsChanged: _updateSettings,
+          singleInstanceService: widget.singleInstanceService,
         ),
       ),
     );
@@ -98,10 +102,12 @@ class MainShell extends StatefulWidget {
     super.key,
     required this.settings,
     required this.onSettingsChanged,
+    this.singleInstanceService,
   });
 
   final AppSettings settings;
   final Future<void> Function(AppSettings next) onSettingsChanged;
+  final SingleInstanceService? singleInstanceService;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -122,7 +128,9 @@ class _MainShellState extends State<MainShell> {
 
   // FFmpeg / FFprobe 環境狀態
   FfmpegEnvironmentStatus? _envStatus;
+  FfmpegUpdateStatus? _updateStatus;
   bool _isCheckingEnv = false;
+  bool _isCheckingUpdate = false;
   bool _isInstallingFfmpeg = false;
   String? _installMessage;
 
@@ -132,13 +140,12 @@ class _MainShellState extends State<MainShell> {
   double _targetLufs = -16.0;
   bool _overwriteOriginal = true;
   String? _normalizeOutputDir;
-  bool _normalizeFixText = false;
+  bool _preserveFolderStructure = true;
 
   // 工具 2：MP3 合併狀態
   final List<AudioFileItem> _mergeItems = <AudioFileItem>[];
   MergeSortMode _mergeSortMode = MergeSortMode.naturalName;
   bool _normalizeBeforeMerge = false;
-  bool _mergeFixText = false;
 
   // 工具 3：編碼與繁簡修正狀態
   final List<AudioFileItem> _textFixItems = <AudioFileItem>[];
@@ -154,8 +161,7 @@ class _MainShellState extends State<MainShell> {
   @override
   void initState() {
     super.initState();
-    _normalizeFixText = widget.settings.autoConvertS2T;
-    _mergeFixText = widget.settings.autoConvertS2T;
+    _preserveFolderStructure = widget.settings.preserveFolderStructure;
     _textFixConvertS2T = widget.settings.autoConvertS2T;
 
     _logService = LogService();
@@ -198,8 +204,12 @@ class _MainShellState extends State<MainShell> {
     if (oldWidget.settings.autoConvertS2T != widget.settings.autoConvertS2T) {
       setState(() {
         _textFixConvertS2T = widget.settings.autoConvertS2T;
-        _normalizeFixText = widget.settings.autoConvertS2T;
-        _mergeFixText = widget.settings.autoConvertS2T;
+      });
+    }
+    if (oldWidget.settings.preserveFolderStructure !=
+        widget.settings.preserveFolderStructure) {
+      setState(() {
+        _preserveFolderStructure = widget.settings.preserveFolderStructure;
       });
     }
     if (oldWidget.settings.customFfmpegDir != widget.settings.customFfmpegDir) {
@@ -215,6 +225,7 @@ class _MainShellState extends State<MainShell> {
       WindowManager.instance.getCurrent()?.removeListener(_closeListenerId!);
     }
     _trayService.dispose();
+    widget.singleInstanceService?.dispose();
     _logService.dispose();
     super.dispose();
   }
@@ -315,27 +326,61 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Future<void> _autoInstallFfmpeg() async {
+  Future<void> _checkFfmpegUpdate() async {
+    if (_isCheckingUpdate) return;
+    setState(() => _isCheckingUpdate = true);
+    try {
+      final status = await BinaryLocator.checkForFfmpegUpdate();
+      if (!mounted) return;
+      setState(() => _updateStatus = status);
+      _logService.info('SYSTEM', 'FFmpeg 更新檢查：${status.message}');
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _updateStatus = FfmpegUpdateStatus(
+          checked: false,
+          updateAvailable: false,
+          message: '檢查更新失敗：$e',
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isCheckingUpdate = false);
+    }
+  }
+
+  Future<void> _autoInstallFfmpeg({bool isUpgrade = false}) async {
     if (_isInstallingFfmpeg) return;
     setState(() {
       _isInstallingFfmpeg = true;
-      _installMessage = '正在透過系統套件管理員安裝 FFmpeg...';
+      _installMessage = isUpgrade
+          ? '正在透過系統套件管理員更新 FFmpeg...'
+          : '正在透過系統套件管理員安裝 FFmpeg...';
     });
 
-    final result = await BinaryLocator.autoInstallFfmpeg(
-      onLog: (line) {
-        if (line.trim().isNotEmpty) _logService.info('INSTALL', line.trim());
-      },
-    );
+    ({bool success, String message})? result;
+    try {
+      result = await BinaryLocator.autoInstallFfmpeg(
+        isUpgrade: isUpgrade,
+        onLog: (line) {
+          if (line.trim().isNotEmpty) _logService.info('INSTALL', line.trim());
+        },
+      );
+    } catch (e) {
+      result = (success: false, message: '安裝過程發生例外：$e');
+      _logService.error('INSTALL', 'FFmpeg 安裝例外：$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isInstallingFfmpeg = false;
+          _installMessage = result?.message ?? '作業已結束，請重新偵測版本。';
+        });
+      }
+    }
 
     if (!mounted) return;
-    setState(() {
-      _isInstallingFfmpeg = false;
-      _installMessage = result.message;
-    });
-
+    await _detectFfmpegEnvironment();
     if (result.success) {
-      await _detectFfmpegEnvironment();
+      await _checkFfmpegUpdate();
     }
   }
 
@@ -443,8 +488,8 @@ class _MainShellState extends State<MainShell> {
   };
 
   Future<void> _ingestPaths(List<String> rawPaths, ToolType targetTool) async {
-    final mp3Paths = await PathUtils.collectMp3Files(rawPaths);
-    if (mp3Paths.isEmpty || !mounted) return;
+    final entries = await PathUtils.collectMp3Entries(rawPaths);
+    if (entries.isEmpty || !mounted) return;
 
     final targetList = _listForTool(targetTool);
     final existingCanonical = targetList
@@ -452,18 +497,19 @@ class _MainShellState extends State<MainShell> {
         .toSet();
 
     final newlyAdded = <AudioFileItem>[];
-    for (final filePath in mp3Paths) {
-      final canonical = p.canonicalize(filePath);
+    for (final entry in entries) {
+      final canonical = p.canonicalize(entry.path);
       if (!existingCanonical.add(canonical)) continue;
-      final file = File(filePath);
+      final file = File(entry.path);
       final stat = await file.stat();
       newlyAdded.add(
         AudioFileItem(
           id: '${DateTime.now().microsecondsSinceEpoch}_${newlyAdded.length}_$canonical',
-          path: filePath,
-          fileName: p.basename(filePath),
+          path: entry.path,
+          fileName: p.basename(entry.path),
           sizeBytes: stat.size,
           modifiedAt: stat.modified,
+          sourceRootDir: entry.sourceRootDir,
           probeStatus: AudioProbeStatus.pending,
         ),
       );
@@ -584,8 +630,15 @@ class _MainShellState extends State<MainShell> {
     }
 
     final now = DateTime.now();
+    final applyTextFix = widget.settings.applyTextFixInTools;
+    final distinctRootDirs = _normalizeItems
+        .map((e) => e.sourceRootDir)
+        .whereType<String>()
+        .toSet();
+    final includeRootFolderName = distinctRootDirs.length > 1;
+
     final taskItems = _normalizeItems.map((item) {
-      final targetName = _normalizeFixText
+      final targetName = applyTextFix
           ? TextEncodingFixer.analyzeText(
               item.fileName,
               convertS2T: widget.settings.autoConvertS2T,
@@ -593,7 +646,14 @@ class _MainShellState extends State<MainShell> {
           : item.fileName;
       final outPath = _overwriteOriginal
           ? item.path
-          : p.join(_normalizeOutputDir!, targetName);
+          : PathUtils.buildPreservedOutputPath(
+              sourcePath: item.path,
+              outputDir: _normalizeOutputDir!,
+              targetFileName: targetName,
+              sourceRootDir: item.sourceRootDir,
+              preserveStructure: _preserveFolderStructure,
+              includeRootFolderName: includeRootFolderName,
+            );
       final tempPath = _overwriteOriginal
           ? PathUtils.buildTempMp3Path(outPath)
           : null;
@@ -618,7 +678,8 @@ class _MainShellState extends State<MainShell> {
         'targetLufs': _targetLufs,
         'overwriteOriginal': _overwriteOriginal,
         'outputDir': _normalizeOutputDir,
-        'fixEncodingAndTags': _normalizeFixText,
+        'preserveFolderStructure': _preserveFolderStructure,
+        'fixEncodingAndTags': applyTextFix,
         'autoConvertS2T': widget.settings.autoConvertS2T,
       },
     );
@@ -737,7 +798,8 @@ class _MainShellState extends State<MainShell> {
         ? savePath
         : '$savePath.mp3';
 
-    final chapterTitles = _mergeFixText
+    final applyTextFix = widget.settings.applyTextFixInTools;
+    final chapterTitles = applyTextFix
         ? _mergeItems
               .map(
                 (item) => TextEncodingFixer.analyzeText(
@@ -767,7 +829,7 @@ class _MainShellState extends State<MainShell> {
       options: <String, dynamic>{
         'normalizeBeforeMerge': _normalizeBeforeMerge,
         'outputMp3Path': outputMp3Path,
-        'fixEncodingAndTags': _mergeFixText,
+        'fixEncodingAndTags': applyTextFix,
       },
     );
 
@@ -977,7 +1039,9 @@ class _MainShellState extends State<MainShell> {
                               targetLufs: _targetLufs,
                               overwriteOriginal: _overwriteOriginal,
                               outputDir: _normalizeOutputDir,
-                              fixEncodingAndTags: _normalizeFixText,
+                              preserveFolderStructure: _preserveFolderStructure,
+                              encodingStatusLabel:
+                                  widget.settings.encodingStatusLabel,
                               isRunning: _isRunning,
                               onFilesDropped: (paths) =>
                                   _ingestPaths(paths, ToolType.normalize),
@@ -1003,8 +1067,13 @@ class _MainShellState extends State<MainShell> {
                                   setState(() => _targetLufs = value),
                               onOverwriteChanged: (value) =>
                                   setState(() => _overwriteOriginal = value),
-                              onFixEncodingAndTagsChanged: (value) =>
-                                  setState(() => _normalizeFixText = value),
+                              onPreserveFolderStructureChanged: (value) =>
+                                  setState(
+                                    () => _preserveFolderStructure = value,
+                                  ),
+                              onOpenSettings: () => setState(
+                                () => _activePage = _AppPage.settings,
+                              ),
                               onPickOutputDir: _pickNormalizeOutputDir,
                               onStart: _startNormalize,
                             ),
@@ -1012,7 +1081,8 @@ class _MainShellState extends State<MainShell> {
                               items: _mergeItems,
                               sortMode: _mergeSortMode,
                               normalizeBeforeMerge: _normalizeBeforeMerge,
-                              fixEncodingAndTags: _mergeFixText,
+                              encodingStatusLabel:
+                                  widget.settings.encodingStatusLabel,
                               isRunning: _isRunning,
                               onFilesDropped: (paths) =>
                                   _ingestPaths(paths, ToolType.merge),
@@ -1038,8 +1108,9 @@ class _MainShellState extends State<MainShell> {
                               },
                               onNormalizeBeforeMergeChanged: (value) =>
                                   setState(() => _normalizeBeforeMerge = value),
-                              onFixEncodingAndTagsChanged: (value) =>
-                                  setState(() => _mergeFixText = value),
+                              onOpenSettings: () => setState(
+                                () => _activePage = _AppPage.settings,
+                              ),
                               onStart: _startMerge,
                             ),
                             TextFixView(
@@ -1071,13 +1142,16 @@ class _MainShellState extends State<MainShell> {
                             SettingsView(
                               settings: widget.settings,
                               envStatus: _envStatus,
+                              updateStatus: _updateStatus,
                               isCheckingEnv: _isCheckingEnv,
+                              isCheckingUpdate: _isCheckingUpdate,
                               isInstallingFfmpeg: _isInstallingFfmpeg,
                               installMessage: _installMessage,
                               onSettingsChanged: (next) {
                                 widget.onSettingsChanged(next);
                               },
                               onRecheckFfmpeg: _detectFfmpegEnvironment,
+                              onCheckFfmpegUpdate: _checkFfmpegUpdate,
                               onPickFfmpegDir: _pickFfmpegDirectory,
                               onClearFfmpegDir: () {
                                 widget.onSettingsChanged(
@@ -1086,7 +1160,10 @@ class _MainShellState extends State<MainShell> {
                                   ),
                                 );
                               },
-                              onAutoInstallFfmpeg: _autoInstallFfmpeg,
+                              onAutoInstallFfmpeg: () =>
+                                  _autoInstallFfmpeg(isUpgrade: false),
+                              onUpgradeFfmpeg: () =>
+                                  _autoInstallFfmpeg(isUpgrade: true),
                             ),
                           ],
                         ),

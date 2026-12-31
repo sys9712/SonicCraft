@@ -13,6 +13,8 @@ class AppSettings {
     this.uiFontSize = 13.0,
     this.customFfmpegDir,
     this.autoConvertS2T = false,
+    this.applyTextFixInTools = false,
+    this.preserveFolderStructure = true,
     this.minimizeToTrayOnClose = false,
   });
 
@@ -24,13 +26,25 @@ class AppSettings {
   /// 使用者手動指定的 `ffmpeg` / `ffprobe` 所在目錄。
   final String? customFfmpegDir;
 
-  /// 偵測到簡體中文時，是否自動轉換為繁體中文（非 UTF-8 轉 UTF-8 一律自動啟用）。
+  /// 偵測到簡體中文時，是否自動轉換為繁體中文（非 UTF-8 亂碼一律自動修復為 UTF-8）。
   final bool autoConvertS2T;
+
+  /// 執行「音量平均化／MP3 合併」時是否同步套用編碼修復與繁簡設定。
+  final bool applyTextFixInTools;
+
+  /// 另存至指定目錄時，是否保留原始資料夾結構（預設 `true`）。
+  final bool preserveFolderStructure;
 
   /// 點選視窗關閉按鈕時是否縮至系統匣而非結束程式。
   final bool minimizeToTrayOnClose;
 
   double get textScaleFactor => (uiFontSize / 13.0).clamp(0.85, 1.35);
+
+  /// 供主頁唯讀顯示的目前編碼設定摘要。
+  String get encodingStatusLabel {
+    if (!applyTextFixInTools) return '編碼修正：未啟用（至設定調整）';
+    return autoConvertS2T ? '編碼修正：亂碼修復＋簡轉繁' : '編碼修正：僅修復亂碼';
+  }
 
   AppSettings copyWith({
     String? themeId,
@@ -38,6 +52,8 @@ class AppSettings {
     String? customFfmpegDir,
     bool clearCustomFfmpegDir = false,
     bool? autoConvertS2T,
+    bool? applyTextFixInTools,
+    bool? preserveFolderStructure,
     bool? minimizeToTrayOnClose,
   }) {
     return AppSettings(
@@ -47,6 +63,9 @@ class AppSettings {
           ? null
           : (customFfmpegDir ?? this.customFfmpegDir),
       autoConvertS2T: autoConvertS2T ?? this.autoConvertS2T,
+      applyTextFixInTools: applyTextFixInTools ?? this.applyTextFixInTools,
+      preserveFolderStructure:
+          preserveFolderStructure ?? this.preserveFolderStructure,
       minimizeToTrayOnClose:
           minimizeToTrayOnClose ?? this.minimizeToTrayOnClose,
     );
@@ -58,6 +77,8 @@ class AppSettings {
       'uiFontSize': uiFontSize,
       'customFfmpegDir': customFfmpegDir,
       'autoConvertS2T': autoConvertS2T,
+      'applyTextFixInTools': applyTextFixInTools,
+      'preserveFolderStructure': preserveFolderStructure,
       'minimizeToTrayOnClose': minimizeToTrayOnClose,
     };
   }
@@ -71,6 +92,8 @@ class AppSettings {
       ),
       customFfmpegDir: json['customFfmpegDir'] as String?,
       autoConvertS2T: json['autoConvertS2T'] as bool? ?? false,
+      applyTextFixInTools: json['applyTextFixInTools'] as bool? ?? false,
+      preserveFolderStructure: json['preserveFolderStructure'] as bool? ?? true,
       minimizeToTrayOnClose: json['minimizeToTrayOnClose'] as bool? ?? false,
     );
   }

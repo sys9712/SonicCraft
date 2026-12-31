@@ -21,6 +21,7 @@ class AudioFileItem {
     this.channelLayout,
     this.hasCoverArt = false,
     this.coverArtSummary,
+    this.sourceRootDir,
     this.tags = const <String, String>{},
     this.probeStatus = AudioProbeStatus.pending,
     this.errorMessage,
@@ -52,6 +53,9 @@ class AudioFileItem {
   final String? channelLayout;
   final bool hasCoverArt;
   final String? coverArtSummary;
+
+  /// 若由資料夾拖曳或掃描載入，記錄所屬的頂層資料夾路徑，供另存保留結構使用。
+  final String? sourceRootDir;
   final Map<String, String> tags;
 
   final AudioProbeStatus probeStatus;
@@ -86,6 +90,7 @@ class AudioFileItem {
     String? channelLayout,
     bool? hasCoverArt,
     String? coverArtSummary,
+    String? sourceRootDir,
     Map<String, String>? tags,
     AudioProbeStatus? probeStatus,
     String? errorMessage,
@@ -107,6 +112,7 @@ class AudioFileItem {
       channelLayout: channelLayout ?? this.channelLayout,
       hasCoverArt: hasCoverArt ?? this.hasCoverArt,
       coverArtSummary: coverArtSummary ?? this.coverArtSummary,
+      sourceRootDir: sourceRootDir ?? this.sourceRootDir,
       tags: tags ?? this.tags,
       probeStatus: probeStatus ?? this.probeStatus,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -130,6 +136,7 @@ class AudioFileItem {
       'channelLayout': channelLayout,
       'hasCoverArt': hasCoverArt,
       'coverArtSummary': coverArtSummary,
+      'sourceRootDir': sourceRootDir,
       'tags': tags,
       'probeStatus': probeStatus.name,
       'errorMessage': errorMessage,
@@ -157,6 +164,7 @@ class AudioFileItem {
       channelLayout: json['channelLayout'] as String?,
       hasCoverArt: json['hasCoverArt'] as bool? ?? false,
       coverArtSummary: json['coverArtSummary'] as String?,
+      sourceRootDir: json['sourceRootDir'] as String?,
       tags: rawTags.map((k, v) => MapEntry(k, v.toString())),
       probeStatus: AudioProbeStatus.values.firstWhere(
         (e) => e.name == statusName,

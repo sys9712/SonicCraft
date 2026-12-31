@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:charset/charset.dart' show eucJp, shiftJis;
 import 'package:chinese_codec/chinese_codec.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mp3_toolbox/app/theme.dart';
@@ -9,6 +11,7 @@ import 'package:mp3_toolbox/core/models/task_session.dart';
 import 'package:mp3_toolbox/core/services/binary_locator.dart';
 import 'package:mp3_toolbox/core/services/ffmpeg_service.dart';
 import 'package:mp3_toolbox/core/services/session_service.dart';
+import 'package:mp3_toolbox/core/services/single_instance_service.dart';
 import 'package:mp3_toolbox/core/utils/natural_sort.dart';
 import 'package:mp3_toolbox/core/utils/path_utils.dart';
 import 'package:mp3_toolbox/core/utils/text_encoding_fixer.dart';
@@ -104,9 +107,27 @@ void main() {
       expect(posix.executable, 'nice');
       expect(posix.arguments, <String>['-n', '10', 'ffmpeg', '-version']);
     });
+
+    test('parses English and Traditional Chinese apt-cache policy output', () {
+      final en = BinaryLocator.parseAptPolicy('''
+ffmpeg:
+  Installed: 7:6.1.1-3ubuntu5
+  Candidate: 7:6.1.1-3ubuntu6
+''');
+      expect(en.installed, '7:6.1.1-3ubuntu5');
+      expect(en.candidate, '7:6.1.1-3ubuntu6');
+
+      final zh = BinaryLocator.parseAptPolicy('''
+ffmpeg:
+  已安裝：7:6.1.1-3ubuntu5
+  候選：7:6.1.1-3ubuntu5
+''');
+      expect(zh.installed, '7:6.1.1-3ubuntu5');
+      expect(zh.candidate, '7:6.1.1-3ubuntu5');
+    });
   });
 
-  group('TextEncodingFixer & S2T', () {
+  group('TextEncodingFixer & Japanese/S2T', () {
     test('detects and repairs Big5/GBK mojibake misread as Latin-1', () {
       final gbkMojibake = latin1.decode(gbk.encode('音乐专辑测试'));
       final gbkRes = TextEncodingFixer.analyzeText(
@@ -128,6 +149,57 @@ void main() {
       expect(big5Res.detectedEncoding, 'Big5');
       expect(big5Res.hasSimplified, isFalse);
       expect(big5Res.fixed, '音樂專輯測試');
+    });
+
+    test('repairs Shift_JIS Latin-1, CP1252, and EUC-JP mojibake', () {
+      final sjisBytes = shiftJis.encode('こんにちは世界');
+      final sjisLatin1 = latin1.decode(sjisBytes);
+      final sjisRes = TextEncodingFixer.analyzeText(
+        sjisLatin1,
+        convertS2T: true,
+      );
+      expect(sjisRes.encodingRepaired, isTrue);
+      expect(sjisRes.detectedEncoding, 'Shift_JIS');
+      expect(sjisRes.isJapanese, isTrue);
+      expect(sjisRes.fixed, 'こんにちは世界');
+
+      // Windows-1252 映射 0x82 -> U+201A (‚)
+      final cp1252Mojibake = sjisBytes
+          .map((b) => b == 0x82 ? '\u201A' : String.fromCharCode(b))
+          .join();
+      final cpRes = TextEncodingFixer.analyzeText(
+        cp1252Mojibake,
+        convertS2T: true,
+      );
+      expect(cpRes.encodingRepaired, isTrue);
+      expect(cpRes.isJapanese, isTrue);
+      expect(cpRes.fixed, 'こんにちは世界');
+
+      final eucBytes = eucJp.encode('ありがとう世界');
+      final eucLatin1 = latin1.decode(eucBytes);
+      final eucRes = TextEncodingFixer.analyzeText(eucLatin1, convertS2T: true);
+      expect(eucRes.encodingRepaired, isTrue);
+      expect(eucRes.detectedEncoding, 'EUC-JP');
+      expect(eucRes.isJapanese, isTrue);
+      expect(eucRes.fixed, 'ありがとう世界');
+    });
+
+    test('repairs Shift_JIS double-mojibake mis-saved as Big5 or GBK', () {
+      final sjisBytes = shiftJis.encode('こんにちは世界');
+      final asGbk = gbk.decode(sjisBytes);
+      final res = TextEncodingFixer.analyzeText(asGbk, convertS2T: true);
+      expect(res.encodingRepaired, isTrue);
+      expect(res.isJapanese, isTrue);
+      expect(res.fixed, 'こんにちは世界');
+    });
+
+    test('skips S2T conversion for Japanese UTF-8 text containing kanji', () {
+      final res = TextEncodingFixer.analyzeText('君の声が聞こえる', convertS2T: true);
+      expect(res.encodingRepaired, isFalse);
+      expect(res.isJapanese, isTrue);
+      expect(res.hasSimplified, isFalse);
+      expect(res.changed, isFalse);
+      expect(res.fixed, '君の声が聞こえる');
     });
 
     test('does not false-positive on valid Traditional Taiwanese titles', () {
@@ -154,7 +226,7 @@ void main() {
 
   group('Settings & Themes', () {
     test(
-      'provides 10 distinct themes and persists AppSettings atomically',
+      'provides 10 distinct themes and persists new AppSettings fields',
       () async {
         expect(kStudioThemes.length, 10);
         expect(kStudioThemes.map((t) => t.id).toSet().length, 10);
@@ -167,6 +239,8 @@ void main() {
             uiFontSize: 15.0,
             customFfmpegDir: '/opt/ffmpeg/bin',
             autoConvertS2T: true,
+            applyTextFixInTools: true,
+            preserveFolderStructure: false,
             minimizeToTrayOnClose: true,
           );
           await service.save(input);
@@ -175,7 +249,10 @@ void main() {
           expect(loaded.uiFontSize, 15.0);
           expect(loaded.customFfmpegDir, '/opt/ffmpeg/bin');
           expect(loaded.autoConvertS2T, isTrue);
+          expect(loaded.applyTextFixInTools, isTrue);
+          expect(loaded.preserveFolderStructure, isFalse);
           expect(loaded.minimizeToTrayOnClose, isTrue);
+          expect(loaded.encodingStatusLabel, '編碼修正：亂碼修復＋簡轉繁');
         } finally {
           await tempDir.delete(recursive: true);
         }
@@ -183,7 +260,38 @@ void main() {
     );
   });
 
-  group('PathUtils safeRenameFile', () {
+  group('PathUtils folder structure & safeRenameFile', () {
+    test('preserves nested folder structure for single and multi roots', () {
+      final single = PathUtils.buildPreservedOutputPath(
+        sourcePath: '/music/Podcasts/EP1/01.mp3',
+        outputDir: '/out',
+        targetFileName: '01.mp3',
+        sourceRootDir: '/music/Podcasts',
+        preserveStructure: true,
+        includeRootFolderName: false,
+      );
+      expect(single, p.join('/out', 'EP1', '01.mp3'));
+
+      final multi = PathUtils.buildPreservedOutputPath(
+        sourcePath: '/music/FolderA/EP1/01.mp3',
+        outputDir: '/out',
+        targetFileName: '01.mp3',
+        sourceRootDir: '/music/FolderA',
+        preserveStructure: true,
+        includeRootFolderName: true,
+      );
+      expect(multi, p.join('/out', 'FolderA', 'EP1', '01.mp3'));
+
+      final flat = PathUtils.buildPreservedOutputPath(
+        sourcePath: '/music/Podcasts/EP1/01.mp3',
+        outputDir: '/out',
+        targetFileName: '01.mp3',
+        sourceRootDir: '/music/Podcasts',
+        preserveStructure: false,
+      );
+      expect(flat, p.join('/out', '01.mp3'));
+    });
+
     test('avoids overwriting existing file on rename collision', () async {
       final tempDir = await Directory.systemTemp.createTemp('sc_rename_');
       try {
@@ -200,6 +308,32 @@ void main() {
         expect(await b.readAsString(), 'B');
         expect(await File(renamed).readAsString(), 'A');
       } finally {
+        await tempDir.delete(recursive: true);
+      }
+    });
+  });
+
+  group('SingleInstanceService', () {
+    test('blocks second instance and triggers wakeup on first', () async {
+      final tempDir = await Directory.systemTemp.createTemp('sc_single_');
+      final activated = Completer<void>();
+      final first = SingleInstanceService(lockDirectory: tempDir);
+      final second = SingleInstanceService(lockDirectory: tempDir);
+      try {
+        final ok1 = await first.acquireOrNotifyExisting(
+          onActivateRequested: () {
+            if (!activated.isCompleted) activated.complete();
+          },
+        );
+        expect(ok1, isTrue);
+
+        final ok2 = await second.acquireOrNotifyExisting();
+        expect(ok2, isFalse);
+
+        await activated.future.timeout(const Duration(seconds: 2));
+      } finally {
+        await second.dispose();
+        await first.dispose();
         await tempDir.delete(recursive: true);
       }
     });

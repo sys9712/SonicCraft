@@ -11,7 +11,7 @@
 - **原因**：單純拉高峰值（Peak Normalize）無法解決壓縮度不同導致的人耳響度落差。
 
 ## ADR-003：同一個 App 內分模組，共用底層 TaskEngine
-- **決策**：UI 分離為獨立工具頁面，但背景任務排程、CPU 控制、Log、系統匣與 `task_session.json` 完全共用。
+- **決策**：UI 分離為獨立工具頁面（目前 5 項工具 + 設定頁），背景任務排程、CPU 控制、Log、系統匣與 `task_session.json` 完全共用。
 
 ## ADR-004：專案品牌定名為「音律工坊 · SonicCraft」
 - **決策**：GitHub Public 儲存庫命名為 `SonicCraft`，視窗標題與 UI 品牌更新為「音律工坊 · SonicCraft」；內部 Dart package 名稱與原生 CMake/Xcode 目標暫保留 `mp3_toolbox`。
@@ -28,19 +28,28 @@
 ## ADR-007：15 種介面主題（8 暗色 + 7 亮色，3 × 5 網格）
 - **決策**：移除 1 種暗色主題（`rose_dusk`）並新增 6 種亮色主題（`paper_warm`、`sage_mist`、`sky_breeze`、`lavender_milk`、`peach_cream`、`mint_cloud`），讓設定頁主題選擇器呈整齊的 3 排 × 5 欄；若舊版 `settings.json` 存有 `rose_dusk`，`resolveStudioTheme` 安全回退至 `dark_studio`。
 
+## ADR-008：資料夾名稱亂碼修復與簡轉繁採「可選」＋「由深至淺」更名
+- **決策**：新增 `AppSettings.fixFolderNames`（預設 `false`），並提供 `transformFolderSegment` 與 `PathUtils.safeRenameDirectory`；「編碼與繁簡修正」執行資料夾更名時依路徑層數由深往淺執行，避免父目錄先改名導致子路徑失效。
+
+## ADR-009：Phase 2 擴充工具（靜音間隔、影片抽音訊、簡易降噪）
+- **決策**：
+  - 合併間隔靜音透過 `anullsrc` 單次產生 `silence.mp3` 並於相鄰片段間交錯插入，實測其精準毫秒時長累加進 `.txt` 章節時間軸；啟用間隔空白時自動切換統一規格轉碼合併避免拼接爆音。
+  - 影片抽音訊與簡易降噪皆重用 `TaskEngine`、保留 metadata/封面旗標、`.tmp.mp3` 原子替換與保留根目錄輸出邏輯。
+
 ## 避坑紀錄（Known Pitfalls）
 1. **覆蓋原檔損毀風險** → 一律先輸出至 `*.tmp.mp3`，確認 `exitCode == 0` 且大小 > 0 後再原子替換（Windows 採備份替換與失敗回滾）。
-2. **`loudnorm` 遺失 ID3 標籤與封面** → 必須補上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`。
-3. **Concat `list.txt` 編碼與單引號** → 存成 UTF-8 無 BOM，路徑中 `'` 跳脫成 `'\''`。
-4. **Windows `cmd /c start` 標題參數** → 必須多加空標題參數 `""`，否則路徑含空白或引號時會被誤判為視窗標題。
-5. **合併時間軸累積誤差** → 用 `ffprobe` 讀浮點秒數轉整數毫秒累加，輸出時才轉 `HH:MM:SS`。
-6. **檔名排序異常** → 預設採用自然排序（Natural Sort），確保 `2.mp3` 在 `10.mp3` 之前。
-7. **不同規格 MP3 無法無損合併** → 合併前檢查取樣率與聲道數，一致才走 `-c copy`，不一致自動切換轉碼合併。
-8. **`window_manager 0.7.x` API 變更** → 改用 `nativeapi` 的 `WindowManager.instance.getCurrent()`，`EventRequest.cancel()` 取代舊版 `veto()`；`TrayService` 直接依賴 `nativeapi: ^0.6.4`。
-9. **`desktop_drop 0.9.x` 與 `file_picker` 版本衝突** → `desktop_drop >=0.9.0` 依賴 `cross_file ^0.4.0`，導致 `file_picker` 暫停留在 `7.0.2`（會印出 plugin default_package 警告但不影響編譯）。`DropTarget` 回呼改為 `onEnter` / `onLeave` / `onDrop`，路徑需從 `DropFileItem.localPath` / `DropDirectoryItem.localPath` 取得。
-10. **Linux `cnativeapi` 建置依賴** → Linux 執行 `flutter test` 或 `flutter build linux` 需先安裝 `libgtk-3-dev` 與 `libxi-dev`。
-11. **Flutter 3.50 棄用提醒** → `flutter/material.dart` 改由 `package:material_ui/material_ui.dart` 匯入；`ReorderableListView` 改用 `onReorderItem`（不再需要手動 `newIndex -= 1`）。
-12. **`autoInstallFfmpeg` 在 Linux `apt-get` 完成後卡住** → 嚴格 UTF-8 解碼與無上限等待 `stdoutSub.asFuture()` / `stderrSub.asFuture()` 會導致 UI 永遠停在安裝中。已改為 `Utf8Decoder(allowMalformed: true)`、先等 `exitCode`、加 2 秒 drain 逾時與 `try/catch/finally` 保護。
-13. **`charset 2.0.1` 的 `EucJPCodec` 與半形片假名誤判** → `EucJPCodec` 使用位置建構子 `const EucJPCodec()` 且 `_allowMalformed` 邏輯相反，截斷位元組可能拋出 `RangeError`，需以 `try/catch`、拒絕 `U+FFFD` 與 round-trip 檢查保護；日文／雙重亂碼評分只計全形平假名／片假名並扣半形片假名分，避免誤判「台灣皇后白雲裡面」等繁體中文或將 EUC-JP 誤認成 Shift_JIS。
-14. **POSIX `fcntl()` 檔案鎖為行程級（per-process）** → `SingleInstanceService` 測試若只靠 `FileLock.exclusive` 在同行程會失效，因此必須先嘗試連線 loopback wakeup socket，再取得獨佔檔案鎖。
-15. **macOS 打包權限** → 隨 App 打包的 `ffmpeg` / `ffprobe` 需確保具備執行權限（`chmod +x`），正式發布時一併簽署。
+2. **中斷／重跑後殘留 `.tmp.mp3` 與 `.bak`** → 改由 `SessionService.cleanupTempFilesForItem()`／`cleanupTempFilesForSession()` 在復原、單項完成／取消、與工作階段結束時統一清理；`*.bak` 僅在目標檔已存在且大小 > 0 時才刪除，避免目標檔遺失時誤刪唯一備份。
+3. **`loudnorm` / 降噪遺失 ID3 標籤與封面** → 必須補上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`。
+4. **Concat `list.txt` 編碼與單引號** → 存成 UTF-8 無 BOM，路徑中 `'` 跳脫成 `'\''`。
+5. **Windows `cmd /c start` 標題參數** → 必須多加空標題參數 `""`，否則路徑含空白或引號時會被誤判為視窗標題。
+6. **合併時間軸累積誤差** → 用 `ffprobe` 讀浮點秒數轉整數毫秒累加（間隔靜音最後一首後不加），輸出時才轉 `HH:MM:SS`。
+7. **檔名排序異常** → 預設採用自然排序（Natural Sort），確保 `2.mp3` 在 `10.mp3` 之前。
+8. **不同規格 MP3 無法無損合併** → 合併前檢查取樣率與聲道數，一致且無間隔靜音時才走 `-c copy`，否則自動切換轉碼合併。
+9. **`window_manager 0.7.x` API 變更** → 改用 `nativeapi` 的 `WindowManager.instance.getCurrent()`，`EventRequest.cancel()` 取代舊版 `veto()`；`TrayService` 直接依賴 `nativeapi: ^0.6.4`。
+10. **`desktop_drop 0.9.x` 與 `file_picker` 版本衝突** → `desktop_drop >=0.9.0` 依賴 `cross_file ^0.4.0`，導致 `file_picker` 暫停留在 `7.0.2`（會印出 plugin default_package 警告但不影響編譯）。`DropTarget` 回呼改為 `onEnter` / `onLeave` / `onDrop`，路徑需從 `DropFileItem.localPath` / `DropDirectoryItem.localPath` 取得。
+11. **Linux `cnativeapi` 建置依賴** → Linux 執行 `flutter test` 或 `flutter build linux` 需先安裝 `libgtk-3-dev` 與 `libxi-dev`。
+12. **Flutter 3.50 棄用提醒** → `flutter/material.dart` 改由 `package:material_ui/material_ui.dart` 匯入；`ReorderableListView` 改用 `onReorderItem`（不再需要手動 `newIndex -= 1`）。
+13. **`autoInstallFfmpeg` 在 Linux `apt-get` 完成後卡住** → 嚴格 UTF-8 解碼與無上限等待 `stdoutSub.asFuture()` / `stderrSub.asFuture()` 會導致 UI 永遠停在安裝中。已改為 `Utf8Decoder(allowMalformed: true)`、先等 `exitCode`、加 2 秒 drain 逾時與 `try/catch/finally` 保護。
+14. **`charset 2.0.1` 的 `EucJPCodec` 與半形片假名誤判** → `EucJPCodec` 使用位置建構子 `const EucJPCodec()` 且 `_allowMalformed` 邏輯相反，截斷位元組可能拋出 `RangeError`，需以 `try/catch`、拒絕 `U+FFFD` 與 round-trip 檢查保護；日文／雙重亂碼評分只計全形平假名／片假名並扣半形片假名分，避免誤判「台灣皇后白雲裡面」等繁體中文或將 EUC-JP 誤認成 Shift_JIS。
+15. **POSIX `fcntl()` 檔案鎖為行程級（per-process）** → `SingleInstanceService` 測試若只靠 `FileLock.exclusive` 在同行程會失效，因此必須先嘗試連線 loopback wakeup socket，再取得獨佔檔案鎖。
+16. **macOS 打包權限** → 隨 App 打包的 `ffmpeg` / `ffprobe` 需確保具備執行權限（`chmod +x`），正式發布時一併簽署。

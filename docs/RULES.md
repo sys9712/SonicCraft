@@ -10,16 +10,17 @@
 - **路徑處理**：一律使用 `package:path` 處理跨平台路徑分隔符，**禁止**手動拼接 `/` 或 `\`。
 
 ## 2. 檔案安全與音訊處理規範（鐵則）
-- **禁止原地覆寫**：呼叫 FFmpeg 處理音訊時，絕不可讓輸入檔與輸出檔為同一路徑。
-  - 若使用者選擇「覆蓋原檔」，必須先輸出至同目錄的 `*.tmp.mp3` 暫存檔，確認 `exitCode == 0` 且檔案大小 > 0 後，再執行原子重新命名（Rename）替換原檔（Windows 若目標已存在，採備份替換與失敗回滾）。
-- **另存保留原始資料夾結構**：使用 `PathUtils.buildPreservedOutputPath`，預設 `includeRootFolderName = true`，必須包含使用者所選的那一層根目錄（即使僅拖入單一資料夾）。
-- **保留標籤與封面**：`loudnorm` 重新編碼時必須加上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`。
+- **禁止原地覆寫**：呼叫 FFmpeg 處理音訊（平均化、降噪、抽音訊、重寫標籤）時，絕不可讓輸入檔與輸出檔為同一路徑。
+  - 若覆蓋原檔或寫入目標位置，必須先輸出至同目錄的 `*.tmp.mp3` 暫存檔，確認 `exitCode == 0` 且檔案大小 > 0 後，再執行原子重新命名（Rename）替換目標檔（Windows 若目標已存在，採備份替換與失敗回滾）。
+- **暫存檔安全清理**：`SessionService.cleanupTempFilesForItem()`／`cleanupTempFilesForSession()` 於復原、單項完成／取消、與工作階段結束時自動執行；清理 `*.bak` 備份檔**必須先確認目標檔存在且大小 > 0**，避免誤刪唯一副本。
+- **另存保留原始資料夾結構**：使用 `PathUtils.buildPreservedOutputPath`，預設 `includeRootFolderName = true`，必須包含使用者所選的那一層根目錄；啟用 `fixFolderNames` 時需過濾空字串、`.`、`..` 與路徑分隔符。
+- **保留標籤與封面**：`loudnorm` 與降噪濾鏡重新編碼時必須加上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`；影片抽音訊加上 `-vn -map 0:a:0 -map_metadata 0 -id3v2_version 3`。
 - **Concat 清單跳脫**：`list.txt` 必須存成 **UTF-8 無 BOM**，並將路徑中的單引號 `'` 跳脫成 `'\''`。
 - **編碼修復與防誤判**：
   - 支援 Big5 / GBK / GB18030 / Latin-1 與日文 Shift_JIS / EUC-JP / CP1252 及雙重亂碼還原。
   - 日文偵測與雙重亂碼評分**僅計全形平假名／片假名**（`U+3040`–`U+30FF`），對半形片假名扣分，避免誤傷繁體中文或將 EUC-JP 誤判為 Shift_JIS。
-  - 檔案重新命名必須走 `PathUtils.safeRenameFile` 撞名自動編號保護。
-- **時間軸計算精度**：產生合併時間紀錄檔時，必須透過 `ffprobe` 取得浮點數秒數並轉為整數毫秒（`int ms`）累加，最後輸出該行時才格式化為 `HH:MM:SS`。
+  - 檔案／資料夾重新命名必須走 `PathUtils.safeRenameFile`／`safeRenameDirectory` 撞名自動編號保護；批次更名資料夾必須**由最深層往淺層**執行。
+- **時間軸計算精度**：產生合併時間紀錄檔時，必須透過 `ffprobe` 取得浮點數秒數並轉為整數毫秒（`int ms`）累加（間隔空白僅加在相鄰片段之間，最後一首後不加），最後輸出該行時才格式化為 `HH:MM:SS`。
 - **外部指令跳脫**：透過 `Process.start` 或 `Process.run` 傳遞參數陣列，**禁止**拼接單一 Shell 字串。
 
 ## 3. 系統資源、狀態同步與效能規範

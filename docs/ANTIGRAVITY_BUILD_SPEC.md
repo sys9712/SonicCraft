@@ -20,14 +20,16 @@
 - 設定頁標題列提供返回上一頁按鈕；音訊引擎按鈕列「`檢查更新`」獨立置於最右側並依狀態正確啟停。
 
 ## 3. 核心實作重點
-1. **`loudnorm` 保留中繼資訊與封面**：加上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`；覆蓋原檔先寫 `*.tmp.mp3`，確認 `exitCode == 0` 且大小 > 0 後再原子替換。
-2. **保留原始資料夾結構**：另存輸出預設 `preserveFolderStructure = true` 且 `includeRootFolderName = true`，包含使用者所選根目錄那一層。
-3. **Concat `list.txt`**：UTF-8 無 BOM，單引號 `'` 跳脫為 `'\''`。
-4. **中文／日文編碼與繁簡修復**：`Big5` / `GBK` / `GB18030` / `Latin-1` / `Shift_JIS` / `EUC-JP` / `CP1252` 及雙重亂碼修復，僅依全形假名判定日文以避免誤傷繁體標題；簡轉繁採 OpenCC `STCharacters.txt`。
-5. **跨平台低優先權執行**：macOS/Linux `nice -n 10`；Windows `['cmd', '/c', 'start', '""', '/B', '/WAIT', '/BELOWNORMAL', ...]`。
-6. **單一程式實體與系統匣**：`SingleInstanceService`（loopback 喚醒 socket + `FileLock.exclusive`）與 `TrayService` 即時進度／停止目前任務。
-7. **清空與停止狀態同步**：「`清空清單`」與「`停止任務`」同步更新項目狀態（`TaskStatus.cancelled`）、底部狀態列、進度條（`warning` 色）、日誌與系統匣。
-8. **跨平台路徑與斷點續傳**：全部使用 `package:path`；`task_session.json` 原子讀寫，重啟後自動清理殘留 `*.tmp.mp3`、重置 `processing` 為 `pending` 並以 `ShadDialog.alert` 詢問是否繼續。
+1. **`loudnorm` 與降噪保留中繼資訊與封面**：加上 `-map 0:a:0 -map 0:v? -map_metadata 0 -id3v2_version 3 -c:v copy`；覆蓋原檔先寫 `*.tmp.mp3`，確認 `exitCode == 0` 且大小 > 0 後再原子替換。
+2. **暫存檔自動清理**：`SessionService.cleanupTempFilesForItem()`／`cleanupTempFilesForSession()` 於復原、單項完成／取消、與工作階段結束時自動清理 `*.tmp.mp3` 與確認目標健全時的 `*.bak`。
+3. **保留原始資料夾結構與可選名稱修正**：另存輸出預設 `preserveFolderStructure = true` 且 `includeRootFolderName = true`；啟用 `fixFolderNames` 時逐層轉換輸出資料夾名稱，於「編碼與繁簡修正」中採由深至淺安全重命名。
+4. **Phase 2 擴充工具**：合併工具支援間隔靜音（`anullsrc` 與精準章節累加）、影片批次抽音訊轉 MP3（`.mp4` / `.mkv` / `.mov` 等 8 種格式）、簡易降噪與人聲增強（3 種 `DenoisePreset`）。
+5. **Concat `list.txt`**：UTF-8 無 BOM，單引號 `'` 跳脫為 `'\''`。
+6. **中文／日文編碼與繁簡修復**：`Big5` / `GBK` / `GB18030` / `Latin-1` / `Shift_JIS` / `EUC-JP` / `CP1252` 及雙重亂碼修復，僅依全形假名判定日文以避免誤傷繁體標題；簡轉繁採 OpenCC `STCharacters.txt`。
+7. **跨平台低優先權執行**：macOS/Linux `nice -n 10`；Windows `['cmd', '/c', 'start', '""', '/B', '/WAIT', '/BELOWNORMAL', ...]`。
+8. **單一程式實體與系統匣**：`SingleInstanceService`（loopback 喚醒 socket + `FileLock.exclusive`）與 `TrayService` 即時進度／停止目前任務。
+9. **清空與停止狀態同步**：「`清空清單`」與「`停止任務`」同步更新項目狀態（`TaskStatus.cancelled`）、底部狀態列、進度條（`warning` 色）、日誌與系統匣。
+10. **跨平台路徑與斷點續傳**：全部使用 `package:path`；`task_session.json` 原子讀寫，重啟後自動清理殘留 `*.tmp.mp3`、重置 `processing` 為 `pending` 並以 `ShadDialog.alert` 詢問是否繼續。
 
 ## 4. CI/CD 編譯規格
 - GitHub Actions：`.github/workflows/build.yml`

@@ -4,9 +4,9 @@
 
 ## 目前狀態
 - **專案名稱**：音律工坊 · SonicCraft（`https://github.com/sys9712/SonicCraft`）
-- **最新提交**：`ccba4ee`（`main`）
-- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**18/18 passed**）；macOS GitHub Actions（`macos-15-intel`）已通過（Run `#52785004299`）；Linux x64 release 已建置並上傳至 Google Drive。
-- **階段**：Phase 1 核心功能、系統設定、編碼／日文亂碼修復、單一實體鎖定與 UI 細節修正皆已完成；待補真實 `ffmpeg` 端對端實測與隨 App 打包二進位檔。
+- **最新功能提交**：`9491135`（`main`）
+- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**21/21 passed**）；macOS GitHub Actions（`macos-15-intel`）已通過（Run `#52785004299`）；Linux x64 release 隨本次同步建置更新至 Google Drive。
+- **階段**：Phase 1 核心功能、系統設定、編碼／日文亂碼修復、單一實體鎖定、暫存檔自動清理、可選資料夾名稱修正與 Phase 2 三項擴充工具皆已完成；待補真實 `ffmpeg` 端對端實測與隨 App 打包二進位檔。
 
 ## Phase 1：核心功能與體驗完善
 - [x] 建立 Flutter Desktop 專案骨架與側邊欄工具導覽框架

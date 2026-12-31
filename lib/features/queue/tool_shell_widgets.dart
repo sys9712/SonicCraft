@@ -29,6 +29,8 @@ class AudioToolScaffold extends StatefulWidget {
     required this.onRemoveItem,
     required this.onItemTap,
     required this.bottomControls,
+    this.selectedItemId,
+    this.onSelectItem,
     this.badgeText,
     this.extraRowDetail,
     this.extraHeaderLabel,
@@ -52,6 +54,8 @@ class AudioToolScaffold extends StatefulWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final Widget bottomControls;
   final String Function(AudioFileItem item)? extraRowDetail;
   final String? extraHeaderLabel;
@@ -185,9 +189,17 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: widget.items.isEmpty
-                    ? _buildEmpty(palette)
-                    : _buildTable(palette, visibleItems),
+                child: Stack(
+                  children: [
+                    widget.items.isEmpty
+                        ? _buildEmpty(palette)
+                        : _buildTable(palette, visibleItems),
+                    if (_isDragging && widget.items.isNotEmpty)
+                      Positioned.fill(
+                        child: DragHintOverlay(visible: _isDragging),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -274,7 +286,7 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
           child: Row(
             children: [
               SizedBox(width: 40, child: _header('#', palette)),
-              Expanded(flex: 5, child: _header('檔案名稱（點擊查看資訊）', palette)),
+              Expanded(flex: 5, child: _header('檔案名稱（雙擊或點 ⓘ 查看資訊）', palette)),
               if (hasExtra)
                 SizedBox(
                   width: widget.extraHeaderWidth,
@@ -283,7 +295,7 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
               SizedBox(width: 84, child: _header('時長', palette, right: true)),
               SizedBox(width: 84, child: _header('大小', palette, right: true)),
               SizedBox(width: 76, child: _header('狀態', palette, right: true)),
-              const SizedBox(width: 60),
+              const SizedBox(width: 84),
             ],
           ),
         ),
@@ -294,17 +306,33 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
             itemBuilder: (context, index) {
               final item = visibleItems[index];
               final status = widget.itemStatuses[item.id];
+              final selected = widget.selectedItemId == item.id;
               return GestureDetector(
-                onTap: () => widget.onItemTap(item),
+                onTap: () {
+                  if (widget.onSelectItem != null) {
+                    widget.onSelectItem!(item.id);
+                  } else {
+                    widget.onItemTap(item);
+                  }
+                },
+                onDoubleTap: () => widget.onItemTap(item),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: index.isEven
-                          ? palette.workspaceBg
-                          : palette.chromeBg,
+                      color: selected
+                          ? palette.accentSoft
+                          : (index.isEven
+                                ? palette.workspaceBg
+                                : palette.chromeBg),
                       border: Border(
+                        left: BorderSide(
+                          color: selected
+                              ? palette.accent
+                              : const Color(0x00000000),
+                          width: 2.5,
+                        ),
                         bottom: BorderSide(color: palette.border, width: 1),
                       ),
                     ),
@@ -381,6 +409,7 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
                           ),
                         ),
                         const SizedBox(width: 6),
+                        RowInfoButton(onTap: () => widget.onItemTap(item)),
                         if (widget.onTogglePlay != null)
                           PlayPreviewButton(
                             isPlaying: widget.playingPath == item.path,

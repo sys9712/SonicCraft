@@ -108,6 +108,8 @@ class TextFixView extends StatefulWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onConvertS2TChanged,
     required this.onFixFolderNamesChanged,
     required this.onStart,
@@ -127,6 +129,8 @@ class TextFixView extends StatefulWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<bool> onConvertS2TChanged;
   final ValueChanged<bool> onFixFolderNamesChanged;
   final VoidCallback onStart;
@@ -264,9 +268,17 @@ class _TextFixViewState extends State<TextFixView> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: widget.items.isEmpty
-                    ? _buildEmptyState(palette)
-                    : _buildTable(palette, previews),
+                child: Stack(
+                  children: [
+                    widget.items.isEmpty
+                        ? _buildEmptyState(palette)
+                        : _buildTable(palette, previews),
+                    if (_isDragging && widget.items.isNotEmpty)
+                      Positioned.fill(
+                        child: DragHintOverlay(visible: _isDragging),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -412,14 +424,14 @@ class _TextFixViewState extends State<TextFixView> {
           child: Row(
             children: [
               SizedBox(width: 38, child: _headerText('#', palette)),
-              Expanded(flex: 4, child: _headerText('檔名（點擊查看完整資訊）', palette)),
+              Expanded(flex: 4, child: _headerText('檔名（雙擊或點 ⓘ 查看資訊）', palette)),
               SizedBox(width: 150, child: _headerText('偵測項目', palette)),
               Expanded(flex: 4, child: _headerText('修正預覽', palette)),
               SizedBox(
                 width: 78,
                 child: _headerText('狀態', palette, alignRight: true),
               ),
-              const SizedBox(width: 60),
+              const SizedBox(width: 84),
             ],
           ),
         ),
@@ -431,6 +443,7 @@ class _TextFixViewState extends State<TextFixView> {
               final preview = visiblePreviews[index];
               final item = preview.item;
               final taskStatus = widget.itemStatuses[item.id];
+              final selected = widget.selectedItemId == item.id;
               final previewSummary = !preview.needsFix
                   ? (preview.detectedIssues.isEmpty
                         ? '正常（UTF-8）'
@@ -445,16 +458,31 @@ class _TextFixViewState extends State<TextFixView> {
                     ].join(' · ');
 
               return GestureDetector(
-                onTap: () => widget.onItemTap(item),
+                onTap: () {
+                  if (widget.onSelectItem != null) {
+                    widget.onSelectItem!(item.id);
+                  } else {
+                    widget.onItemTap(item);
+                  }
+                },
+                onDoubleTap: () => widget.onItemTap(item),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: index.isEven
-                          ? palette.workspaceBg
-                          : palette.chromeBg,
+                      color: selected
+                          ? palette.accentSoft
+                          : (index.isEven
+                                ? palette.workspaceBg
+                                : palette.chromeBg),
                       border: Border(
+                        left: BorderSide(
+                          color: selected
+                              ? palette.accent
+                              : const Color(0x00000000),
+                          width: 2.5,
+                        ),
                         bottom: BorderSide(color: palette.border, width: 1),
                       ),
                     ),
@@ -523,6 +551,7 @@ class _TextFixViewState extends State<TextFixView> {
                           ),
                         ),
                         const SizedBox(width: 6),
+                        RowInfoButton(onTap: () => widget.onItemTap(item)),
                         if (widget.onTogglePlay != null)
                           PlayPreviewButton(
                             isPlaying: widget.playingPath == item.path,

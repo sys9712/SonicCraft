@@ -29,6 +29,8 @@ class EditTrimFadeView extends StatelessWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onFadeInChanged,
     required this.onFadeOutChanged,
     required this.onSpeedChanged,
@@ -58,6 +60,8 @@ class EditTrimFadeView extends StatelessWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<double> onFadeInChanged;
   final ValueChanged<double> onFadeOutChanged;
   final ValueChanged<double> onSpeedChanged;
@@ -103,6 +107,8 @@ class EditTrimFadeView extends StatelessWidget {
       onClearAll: onClearAll,
       onRemoveItem: onRemoveItem,
       onItemTap: onItemTap,
+      selectedItemId: selectedItemId,
+      onSelectItem: onSelectItem,
       bottomControls: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

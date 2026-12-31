@@ -27,6 +27,8 @@ class SplitSilenceView extends StatelessWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onThresholdChanged,
     required this.onMinSilenceChanged,
     required this.onPickOutputDir,
@@ -51,6 +53,8 @@ class SplitSilenceView extends StatelessWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<double> onThresholdChanged;
   final ValueChanged<double> onMinSilenceChanged;
   final VoidCallback onPickOutputDir;
@@ -92,6 +96,8 @@ class SplitSilenceView extends StatelessWidget {
       onClearAll: onClearAll,
       onRemoveItem: onRemoveItem,
       onItemTap: onItemTap,
+      selectedItemId: selectedItemId,
+      onSelectItem: onSelectItem,
       extraHeaderLabel: '分段結果',
       extraHeaderWidth: 110,
       extraRowDetail: (item) {

@@ -4,8 +4,8 @@
 
 ## 目前狀態
 - **專案名稱**：音律工坊 · SonicCraft（`https://github.com/sys9712/SonicCraft`）
-- **目前階段**：**Wave 1、Wave 2、Wave 3 全數工具已實作完成（共 11 項工具 + 設定頁）**
-- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**27/27 passed**）；macOS GitHub Actions（`macos-15-intel`）前版已通過（Run `#52785004299`）；Google Drive 文件與 Linux x64 Release 尚待重新同步／編譯。
+- **目前階段**：**Wave 1、Wave 2、Wave 3 與 4 項體驗微項全數已完成（共 11 項工具 + 設定頁）**
+- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**28/28 passed**）；macOS GitHub Actions（`macos-15-intel`）前版已通過（Run `#52785004299`）；Google Drive 文件與 Linux x64 Release 尚待重新同步／編譯。
 
 ---
 
@@ -37,19 +37,19 @@
 - [x] **工具 11：剪輯／淡入淡出／變速不變調（`atempo`）**（`EditTrimFadeView`：支援 `HH:MM:SS`/`MM:SS`/秒數、淡入淡出、倍速 `0.5x`～`2.0x`；無濾鏡且 `1.0x` 自動採無損 `-c copy`）
 - [x] 共用 `AudioToolsService` 與 `AudioToolScaffold` / `OutputDestinationControls`，所有新工具預設一律「另存至指定目錄（保留含根目錄結構）」
 
+## 已完成：體驗微項（Polish）
+- [x] **清單列選取高亮 + `Delete`/`Backspace` 快捷鍵**：單擊選取列（`accentSoft` + 左側 `2.5px` `accent` 邊條）、雙擊或點 `RowInfoButton` 開啟完整資訊對話框；`Delete`/`Backspace` 移除選取項（自動避開 `EditableText` 輸入焦點、執行中與設定頁）
+- [x] **非空清單浮動拖曳提示條**：`DragHintOverlay`（`Stack` + `IgnorePointer` + `AnimatedOpacity`）於清單有檔案且拖曳進入時浮動顯示
+- [x] **Wave 2/3 工具參數持久化至 `settings.json`**：記憶 `id3Edit`、`convertFormat`（含 `clearLastConvertSampleRate`/`clearLastConvertChannels`）、`trimSilence`、`splitSilence`、`editTrimFade` 共 19 個欄位並補齊單元測試
+- [x] **全工具 `_resumeUnfinishedSession` 擴充**：`TaskSession.options` 儲存各工具執行參數；重啟偵測未完成任務時可切換至對應工具頁並還原清單／狀態／參數（`normalize` 自動續跑，其餘工具還原清單供確認後繼續，`merge` 安全切回頁面並提示重加完整清單）
+
 ---
 
 ## 尚未完成（待優化／待驗證／待發布）
 
-### 體驗微項（未納入本批）
-- [ ] 清單列選取高亮狀態與 `Delete` 鍵移除選取項快捷鍵
-- [ ] 有檔案時的浮動全視窗拖曳提示條（目前為邊框亮色變化）
-- [ ] Wave 2/3 新工具參數（如健檢門檻、裁切 dB、轉換預設）記憶至 `settings.json`（目前僅記憶 Wave 1 既有的 5 工具參數）
-- [ ] `_resumeUnfinishedSession` 擴充支援新工具的啟動斷點續傳（目前僅 `normalize` 自動恢復 UI 清單；其餘工具重啟仍會安全清暫存檔並提示清除）
-
 ### 實機驗證、文件同步與發布
 - [ ] 使用真實 `ffmpeg` / `ffprobe` / `ffplay` 進行端對端實測（涵蓋全部 11 項工具、封面替換、靜音分段準確度、試聽回退與任務中止／續傳清暫存）
-- [ ] 桌面實機目視檢查 4 組可折疊側欄、色條／Hover 動畫、15 主題 3×5 網格與系統匣互動
+- [ ] 桌面實機目視檢查 4 組可折疊側欄、色條／Hover 動畫、選取高亮／`Delete` 鍵、浮動拖曳提示條、15 主題 3×5 網格與系統匣互動
 - [ ] 同步更新 `README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/RULES.md`、`docs/DECISIONS.md`、`docs/ANTIGRAVITY_BUILD_SPEC.md` 並覆蓋回 Google Drive
 - [ ] 重新在雲端編譯最新版 Linux x64 Release 並上傳覆蓋 Google Drive `SonicCraft-linux-x64.tar.gz`
 - [ ] 隨各平台發布包打包靜態 `ffmpeg` / `ffprobe` / `ffplay`（含 macOS 執行權限與簽署）

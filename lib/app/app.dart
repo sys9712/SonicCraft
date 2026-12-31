@@ -270,6 +270,7 @@ class _MainShellState extends State<MainShell> {
   String? _editOutputDir;
 
   // 共用任務執行狀態
+  final Map<ToolType, String> _selectedItemIdByTool = <ToolType, String>{};
   TaskSession? _activeSession;
   bool _isRunning = false;
   String _statusSummary = '';
@@ -335,6 +336,25 @@ class _MainShellState extends State<MainShell> {
     );
     _denoiseOverwriteOriginal = s.lastDenoiseOverwrite;
     _denoiseOutputDir = s.lastDenoiseOutputDir;
+    _id3Overwrite = s.lastId3Overwrite;
+    _id3OutputDir = s.lastId3OutputDir;
+    _convertBitrateKbps = s.lastConvertBitrateKbps;
+    _convertSampleRateHz = s.lastConvertSampleRateHz;
+    _convertChannels = s.lastConvertChannels;
+    _convertOverwrite = s.lastConvertOverwrite;
+    _convertOutputDir = s.lastConvertOutputDir;
+    _trimThresholdDb = s.lastTrimThresholdDb;
+    _trimMinDurationSec = s.lastTrimMinDurationSec;
+    _trimOverwrite = s.lastTrimOverwrite;
+    _trimOutputDir = s.lastTrimOutputDir;
+    _splitThresholdDb = s.lastSplitThresholdDb;
+    _splitMinSilenceSec = s.lastSplitMinSilenceSec;
+    _splitOutputDir = s.lastSplitOutputDir;
+    _editFadeInSec = s.lastEditFadeInSec;
+    _editFadeOutSec = s.lastEditFadeOutSec;
+    _editSpeed = s.lastEditSpeed;
+    _editOverwrite = s.lastEditOverwrite;
+    _editOutputDir = s.lastEditOutputDir;
   }
 
   void _onPlayingChanged() {
@@ -516,6 +536,7 @@ class _MainShellState extends State<MainShell> {
           _editItems.clear();
           _editStatuses.clear();
       }
+      _selectedItemIdByTool.remove(tool);
       if (_activeSession?.toolType == tool) {
         _activeSession = null;
       }
@@ -523,6 +544,70 @@ class _MainShellState extends State<MainShell> {
     });
     _logService.info(tool.logTag, '已清空「${tool.displayName}」清單與狀態訊息');
     _updateTrayStatus();
+  }
+
+  void _selectItem(ToolType tool, String itemId) {
+    setState(() => _selectedItemIdByTool[tool] = itemId);
+  }
+
+  void _removeItemById(ToolType tool, String id) {
+    if (_isRunning) return;
+    setState(() {
+      switch (tool) {
+        case ToolType.normalize:
+          _normalizeItems.removeWhere((e) => e.id == id);
+          _normalizeStatuses.remove(id);
+        case ToolType.merge:
+          _mergeItems.removeWhere((e) => e.id == id);
+        case ToolType.textFix:
+          _textFixItems.removeWhere((e) => e.id == id);
+          _textFixStatuses.remove(id);
+        case ToolType.extractAudio:
+          _extractItems.removeWhere((e) => e.id == id);
+          _extractStatuses.remove(id);
+        case ToolType.denoise:
+          _denoiseItems.removeWhere((e) => e.id == id);
+          _denoiseStatuses.remove(id);
+        case ToolType.id3Edit:
+          _id3Items.removeWhere((e) => e.id == id);
+          _id3Statuses.remove(id);
+        case ToolType.healthCheck:
+          final removed = _healthItems.where((e) => e.id == id).firstOrNull;
+          _healthItems.removeWhere((e) => e.id == id);
+          _healthStatuses.remove(id);
+          if (removed != null) _healthResults.remove(removed.path);
+        case ToolType.convertFormat:
+          _convertItems.removeWhere((e) => e.id == id);
+          _convertStatuses.remove(id);
+        case ToolType.trimSilence:
+          _trimItems.removeWhere((e) => e.id == id);
+          _trimStatuses.remove(id);
+        case ToolType.splitSilence:
+          _splitItems.removeWhere((e) => e.id == id);
+          _splitStatuses.remove(id);
+          _splitCounts.remove(id);
+        case ToolType.editTrimFade:
+          _editItems.removeWhere((e) => e.id == id);
+          _editStatuses.remove(id);
+      }
+      if (_selectedItemIdByTool[tool] == id) {
+        _selectedItemIdByTool.remove(tool);
+      }
+    });
+  }
+
+  bool _removeSelectedItem() {
+    final tool = _activeToolType;
+    if (tool == null || _isRunning) return false;
+    final selectedId = _selectedItemIdByTool[tool];
+    if (selectedId == null) return false;
+    final exists = _listForTool(tool).any((e) => e.id == selectedId);
+    if (!exists) {
+      _selectedItemIdByTool.remove(tool);
+      return false;
+    }
+    _removeItemById(tool, selectedId);
+    return true;
   }
 
   String _formatSessionSummary(String label, TaskSession session) {
@@ -704,12 +789,36 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Future<void> _resumeUnfinishedSession(TaskSession session) async {
-    if (session.toolType != ToolType.normalize) {
-      await _sessionService.clear();
-      return;
-    }
+  _AppPage _pageForTool(ToolType tool) => switch (tool) {
+    ToolType.normalize => _AppPage.normalize,
+    ToolType.merge => _AppPage.merge,
+    ToolType.textFix => _AppPage.textFix,
+    ToolType.extractAudio => _AppPage.extractAudio,
+    ToolType.denoise => _AppPage.denoise,
+    ToolType.id3Edit => _AppPage.id3Edit,
+    ToolType.healthCheck => _AppPage.healthCheck,
+    ToolType.convertFormat => _AppPage.convertFormat,
+    ToolType.trimSilence => _AppPage.trimSilence,
+    ToolType.splitSilence => _AppPage.splitSilence,
+    ToolType.editTrimFade => _AppPage.editTrimFade,
+  };
 
+  Map<String, TaskStatus>? _statusMapForTool(ToolType tool) => switch (tool) {
+    ToolType.normalize => _normalizeStatuses,
+    ToolType.merge => null,
+    ToolType.textFix => _textFixStatuses,
+    ToolType.extractAudio => _extractStatuses,
+    ToolType.denoise => _denoiseStatuses,
+    ToolType.id3Edit => _id3Statuses,
+    ToolType.healthCheck => _healthStatuses,
+    ToolType.convertFormat => _convertStatuses,
+    ToolType.trimSilence => _trimStatuses,
+    ToolType.splitSilence => _splitStatuses,
+    ToolType.editTrimFade => _editStatuses,
+  };
+
+  Future<void> _resumeUnfinishedSession(TaskSession session) async {
+    final tool = session.toolType;
     final restoredItems = <AudioFileItem>[];
     final restoredStatuses = <String, TaskStatus>{};
 
@@ -733,22 +842,126 @@ class _MainShellState extends State<MainShell> {
     }
 
     if (!mounted) return;
+    final opts = session.options;
+    final targetList = _listForTool(tool);
+    final statusMap = _statusMapForTool(tool);
+
     setState(() {
-      _activePage = _AppPage.normalize;
-      _normalizeItems
+      _activePage = _pageForTool(tool);
+      _selectedItemIdByTool.remove(tool);
+      targetList
         ..clear()
         ..addAll(restoredItems);
-      _normalizeStatuses
-        ..clear()
+      statusMap
+        ?..clear()
         ..addAll(restoredStatuses);
-      _targetLufs =
-          (session.options['targetLufs'] as num?)?.toDouble() ?? -16.0;
-      _overwriteOriginal =
-          session.options['overwriteOriginal'] as bool? ?? true;
-      _normalizeOutputDir = session.options['outputDir'] as String?;
+      if (opts['preserveFolderStructure'] is bool) {
+        _preserveFolderStructure = opts['preserveFolderStructure'] as bool;
+      }
+      switch (tool) {
+        case ToolType.normalize:
+          _targetLufs = (opts['targetLufs'] as num?)?.toDouble() ?? _targetLufs;
+          _overwriteOriginal =
+              opts['overwriteOriginal'] as bool? ?? _overwriteOriginal;
+          _normalizeOutputDir = opts['outputDir'] as String?;
+        case ToolType.merge:
+          _normalizeBeforeMerge =
+              opts['normalizeBeforeMerge'] as bool? ?? _normalizeBeforeMerge;
+          if (opts['gapMs'] is num) {
+            _mergeGapSeconds = (opts['gapMs'] as num).toDouble() / 1000.0;
+          }
+        case ToolType.textFix:
+          _textFixConvertS2T =
+              opts['convertS2T'] as bool? ?? _textFixConvertS2T;
+          _textFixFolderNames =
+              opts['fixFolderNames'] as bool? ?? _textFixFolderNames;
+        case ToolType.extractAudio:
+          _extractBitrateKbps =
+              (opts['bitrateKbps'] as num?)?.toInt() ?? _extractBitrateKbps;
+          _extractSaveBesideSource =
+              opts['saveBesideSource'] as bool? ?? _extractSaveBesideSource;
+          _extractOutputDir = opts['outputDir'] as String?;
+        case ToolType.denoise:
+          final presetName = opts['preset'] as String?;
+          if (presetName != null) {
+            _denoisePreset = DenoisePreset.values.firstWhere(
+              (e) => e.name == presetName,
+              orElse: () => _denoisePreset,
+            );
+          }
+          _denoiseOverwriteOriginal =
+              opts['overwriteOriginal'] as bool? ?? _denoiseOverwriteOriginal;
+          _denoiseOutputDir = opts['outputDir'] as String?;
+        case ToolType.id3Edit:
+          _id3AutoNumber = opts['autoNumber'] as bool? ?? _id3AutoNumber;
+          _id3ParseFromFilename =
+              opts['parseFromFilename'] as bool? ?? _id3ParseFromFilename;
+          _id3Overwrite = opts['overwriteOriginal'] as bool? ?? _id3Overwrite;
+          _id3OutputDir = opts['outputDir'] as String?;
+        case ToolType.healthCheck:
+          _healthResults.clear();
+        case ToolType.convertFormat:
+          _convertBitrateKbps =
+              (opts['bitrateKbps'] as num?)?.toInt() ?? _convertBitrateKbps;
+          if (opts.containsKey('sampleRateHz')) {
+            _convertSampleRateHz = (opts['sampleRateHz'] as num?)?.toInt();
+          }
+          if (opts.containsKey('channels')) {
+            _convertChannels = (opts['channels'] as num?)?.toInt();
+          }
+          _convertOverwrite =
+              opts['overwriteOriginal'] as bool? ?? _convertOverwrite;
+          _convertOutputDir = opts['outputDir'] as String?;
+        case ToolType.trimSilence:
+          _trimThresholdDb =
+              (opts['thresholdDb'] as num?)?.toDouble() ?? _trimThresholdDb;
+          _trimMinDurationSec =
+              (opts['minDurationSec'] as num?)?.toDouble() ??
+              _trimMinDurationSec;
+          _trimOverwrite = opts['overwriteOriginal'] as bool? ?? _trimOverwrite;
+          _trimOutputDir = opts['outputDir'] as String?;
+        case ToolType.splitSilence:
+          _splitCounts.clear();
+          _splitThresholdDb =
+              (opts['thresholdDb'] as num?)?.toDouble() ?? _splitThresholdDb;
+          _splitMinSilenceSec =
+              (opts['minSilenceSec'] as num?)?.toDouble() ??
+              _splitMinSilenceSec;
+          _splitOutputDir = opts['outputDir'] as String?;
+        case ToolType.editTrimFade:
+          _editFadeInSec =
+              (opts['fadeInSec'] as num?)?.toDouble() ?? _editFadeInSec;
+          _editFadeOutSec =
+              (opts['fadeOutSec'] as num?)?.toDouble() ?? _editFadeOutSec;
+          _editSpeed = (opts['speed'] as num?)?.toDouble() ?? _editSpeed;
+          _editOverwrite = opts['overwriteOriginal'] as bool? ?? _editOverwrite;
+          _editOutputDir = opts['outputDir'] as String?;
+      }
+      if (tool != ToolType.normalize) {
+        _activeSession = session;
+        _statusSummary = tool == ToolType.merge
+            ? '已切換回「MP3 合併」（原合併任務僅保存單筆摘要，請重新加入完整清單）'
+            : '已還原「${tool.displayName}」中斷清單（${restoredItems.length} 檔），請確認參數後繼續執行';
+      }
     });
 
-    await _executeNormalizeSession(session);
+    if (tool == ToolType.normalize) {
+      await _executeNormalizeSession(session);
+      return;
+    }
+
+    if (tool == ToolType.merge) {
+      await _sessionService.clear();
+      return;
+    }
+
+    final needProbe = restoredItems
+        .where((e) => e.probeStatus == AudioProbeStatus.pending)
+        .toList();
+    if (needProbe.isNotEmpty) {
+      unawaited(_scanDurationsInBackground(needProbe, tool));
+    }
+    _updateTrayStatus();
   }
 
   List<AudioFileItem> _listForTool(ToolType tool) => switch (tool) {
@@ -1693,13 +1906,15 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _pickOutputDirInto(
     String dialogTitle,
-    ValueChanged<String> onPicked,
-  ) async {
+    ValueChanged<String> onPicked, {
+    ValueChanged<String>? onAfterSetState,
+  }) async {
     final dirPath = await FilePicker.platform.getDirectoryPath(
       dialogTitle: dialogTitle,
     );
     if (dirPath == null || dirPath.isEmpty || !mounted) return;
     setState(() => onPicked(dirPath));
+    onAfterSetState?.call(dirPath);
   }
 
   Future<void> _pickCoverImage() async {
@@ -1736,6 +1951,7 @@ class _MainShellState extends State<MainShell> {
     required Map<String, TaskStatus> statusMap,
     required bool overwrite,
     required String? outputDir,
+    Map<String, dynamic> options = const {},
     required Future<void> Function(
       AudioFileItem srcItem,
       int index,
@@ -1777,6 +1993,7 @@ class _MainShellState extends State<MainShell> {
       createdAt: now,
       updatedAt: now,
       items: taskItems,
+      options: options,
     );
 
     setState(() {
@@ -1845,6 +2062,13 @@ class _MainShellState extends State<MainShell> {
       statusMap: _id3Statuses,
       overwrite: _id3Overwrite,
       outputDir: _id3OutputDir,
+      options: <String, dynamic>{
+        'overwriteOriginal': _id3Overwrite,
+        'outputDir': _id3OutputDir,
+        'preserveFolderStructure': _preserveFolderStructure,
+        'autoNumber': _id3AutoNumber,
+        'parseFromFilename': _id3ParseFromFilename,
+      },
       execute: (src, idx, task, isCancelled, register) async {
         final tags = <String, String>{
           if (artist.isNotEmpty) 'artist': artist,
@@ -1937,6 +2161,14 @@ class _MainShellState extends State<MainShell> {
     statusMap: _convertStatuses,
     overwrite: _convertOverwrite,
     outputDir: _convertOutputDir,
+    options: <String, dynamic>{
+      'bitrateKbps': _convertBitrateKbps,
+      'sampleRateHz': _convertSampleRateHz,
+      'channels': _convertChannels,
+      'overwriteOriginal': _convertOverwrite,
+      'outputDir': _convertOutputDir,
+      'preserveFolderStructure': _preserveFolderStructure,
+    },
     execute: (src, idx, task, isCancelled, register) =>
         _audioToolsService.convertFormat(
           inputPath: src.path,
@@ -1955,6 +2187,13 @@ class _MainShellState extends State<MainShell> {
     statusMap: _trimStatuses,
     overwrite: _trimOverwrite,
     outputDir: _trimOutputDir,
+    options: <String, dynamic>{
+      'thresholdDb': _trimThresholdDb,
+      'minDurationSec': _trimMinDurationSec,
+      'overwriteOriginal': _trimOverwrite,
+      'outputDir': _trimOutputDir,
+      'preserveFolderStructure': _preserveFolderStructure,
+    },
     execute: (src, idx, task, isCancelled, register) =>
         _audioToolsService.trimSilence(
           inputPath: src.path,
@@ -1972,6 +2211,12 @@ class _MainShellState extends State<MainShell> {
     statusMap: _splitStatuses,
     overwrite: false,
     outputDir: _splitOutputDir,
+    options: <String, dynamic>{
+      'thresholdDb': _splitThresholdDb,
+      'minSilenceSec': _splitMinSilenceSec,
+      'outputDir': _splitOutputDir,
+      'preserveFolderStructure': _preserveFolderStructure,
+    },
     execute: (src, idx, task, isCancelled, register) async {
       final outDir = p.dirname(task.outputPath);
       final count = await _audioToolsService.splitBySilence(
@@ -2002,6 +2247,14 @@ class _MainShellState extends State<MainShell> {
       statusMap: _editStatuses,
       overwrite: _editOverwrite,
       outputDir: _editOutputDir,
+      options: <String, dynamic>{
+        'fadeInSec': _editFadeInSec,
+        'fadeOutSec': _editFadeOutSec,
+        'speed': _editSpeed,
+        'overwriteOriginal': _editOverwrite,
+        'outputDir': _editOutputDir,
+        'preserveFolderStructure': _preserveFolderStructure,
+      },
       execute: (src, idx, task, isCancelled, register) =>
           _audioToolsService.editTrimFadeSpeed(
             inputPath: src.path,
@@ -2058,6 +2311,22 @@ class _MainShellState extends State<MainShell> {
       },
       child: Focus(
         autofocus: true,
+        onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event.logicalKey != LogicalKeyboardKey.delete &&
+              event.logicalKey != LogicalKeyboardKey.backspace) {
+            return KeyEventResult.ignored;
+          }
+          final focused = FocusManager.instance.primaryFocus?.context;
+          if (focused != null &&
+              (focused.widget is EditableText ||
+                  focused.findAncestorWidgetOfExactType<EditableText>() !=
+                      null)) {
+            return KeyEventResult.ignored;
+          }
+          if (_removeSelectedItem()) return KeyEventResult.handled;
+          return KeyEventResult.ignored;
+        },
         child: Container(
           color: palette.workspaceBg,
           child: Column(
@@ -2095,15 +2364,13 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.normalize),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.normalize),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _normalizeItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _normalizeStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.normalize, id),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType.normalize],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.normalize, id),
                                   onTargetLufsChanged: (value) {
                                     setState(() => _targetLufs = value);
                                     _persistPrefs(
@@ -2146,14 +2413,13 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.merge),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.merge),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _mergeItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.merge, id),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType.merge],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.merge, id),
                                   onReorder: (oldIndex, newIndex) {
                                     setState(() {
                                       final moved = _mergeItems.removeAt(
@@ -2203,15 +2469,13 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.textFix),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.textFix),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _textFixItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _textFixStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.textFix, id),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType.textFix],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.textFix, id),
                                   onConvertS2TChanged: (value) => setState(
                                     () => _textFixConvertS2T = value,
                                   ),
@@ -2245,13 +2509,13 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.id3Edit),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.id3Edit),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _id3Items.removeWhere((e) => e.id == id);
-                                      _id3Statuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.id3Edit, id),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType.id3Edit],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.id3Edit, id),
                                   onAutoNumberChanged: (v) =>
                                       setState(() => _id3AutoNumber = v),
                                   onParseFromFilenameChanged: (v) =>
@@ -2259,11 +2523,22 @@ class _MainShellState extends State<MainShell> {
                                   onPickCoverImage: _pickCoverImage,
                                   onClearCoverImage: () =>
                                       setState(() => _id3CoverPath = null),
-                                  onOverwriteChanged: (v) =>
-                                      setState(() => _id3Overwrite = v),
+                                  onOverwriteChanged: (v) {
+                                    setState(() => _id3Overwrite = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastId3Overwrite: v,
+                                      ),
+                                    );
+                                  },
                                   onPickOutputDir: () => _pickOutputDirInto(
                                     '選擇 ID3 標籤編輯輸出目錄',
                                     (dir) => _id3OutputDir = dir,
+                                    onAfterSetState: (dir) => _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastId3OutputDir: dir,
+                                      ),
+                                    ),
                                   ),
                                   onPreserveChanged: (v) => setState(
                                     () => _preserveFolderStructure = v,
@@ -2285,21 +2560,14 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.healthCheck),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.healthCheck),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      final removed = _healthItems
-                                          .where((e) => e.id == id)
-                                          .firstOrNull;
-                                      _healthItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _healthStatuses.remove(id);
-                                      if (removed != null) {
-                                        _healthResults.remove(removed.path);
-                                      }
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.healthCheck, id),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType
+                                          .healthCheck],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.healthCheck, id),
                                   onExportTxt: () =>
                                       _exportHealthReport(asCsv: false),
                                   onExportCsv: () =>
@@ -2326,22 +2594,46 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.trimSilence),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.trimSilence),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _trimItems.removeWhere((e) => e.id == id);
-                                      _trimStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.trimSilence, id),
                                   onItemTap: _openMp3Info,
-                                  onThresholdChanged: (v) =>
-                                      setState(() => _trimThresholdDb = v),
-                                  onMinDurationChanged: (v) =>
-                                      setState(() => _trimMinDurationSec = v),
-                                  onOverwriteChanged: (v) =>
-                                      setState(() => _trimOverwrite = v),
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType
+                                          .trimSilence],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.trimSilence, id),
+                                  onThresholdChanged: (v) {
+                                    setState(() => _trimThresholdDb = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastTrimThresholdDb: v,
+                                      ),
+                                    );
+                                  },
+                                  onMinDurationChanged: (v) {
+                                    setState(() => _trimMinDurationSec = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastTrimMinDurationSec: v,
+                                      ),
+                                    );
+                                  },
+                                  onOverwriteChanged: (v) {
+                                    setState(() => _trimOverwrite = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastTrimOverwrite: v,
+                                      ),
+                                    );
+                                  },
                                   onPickOutputDir: () => _pickOutputDirInto(
                                     '選擇頭尾靜音裁切輸出目錄',
                                     (dir) => _trimOutputDir = dir,
+                                    onAfterSetState: (dir) => _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastTrimOutputDir: dir,
+                                      ),
+                                    ),
                                   ),
                                   onPreserveChanged: (v) => setState(
                                     () => _preserveFolderStructure = v,
@@ -2370,23 +2662,40 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.splitSilence),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.splitSilence),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _splitItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _splitStatuses.remove(id);
-                                      _splitCounts.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) => _removeItemById(
+                                    ToolType.splitSilence,
+                                    id,
+                                  ),
                                   onItemTap: _openMp3Info,
-                                  onThresholdChanged: (v) =>
-                                      setState(() => _splitThresholdDb = v),
-                                  onMinSilenceChanged: (v) =>
-                                      setState(() => _splitMinSilenceSec = v),
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType
+                                          .splitSilence],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.splitSilence, id),
+                                  onThresholdChanged: (v) {
+                                    setState(() => _splitThresholdDb = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastSplitThresholdDb: v,
+                                      ),
+                                    );
+                                  },
+                                  onMinSilenceChanged: (v) {
+                                    setState(() => _splitMinSilenceSec = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastSplitMinSilenceSec: v,
+                                      ),
+                                    );
+                                  },
                                   onPickOutputDir: () => _pickOutputDirInto(
                                     '選擇自動靜音分割輸出目錄',
                                     (dir) => _splitOutputDir = dir,
+                                    onAfterSetState: (dir) => _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastSplitOutputDir: dir,
+                                      ),
+                                    ),
                                   ),
                                   onPreserveChanged: (v) => setState(
                                     () => _preserveFolderStructure = v,
@@ -2418,24 +2727,56 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.editTrimFade),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.editTrimFade),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _editItems.removeWhere((e) => e.id == id);
-                                      _editStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) => _removeItemById(
+                                    ToolType.editTrimFade,
+                                    id,
+                                  ),
                                   onItemTap: _openMp3Info,
-                                  onFadeInChanged: (v) =>
-                                      setState(() => _editFadeInSec = v),
-                                  onFadeOutChanged: (v) =>
-                                      setState(() => _editFadeOutSec = v),
-                                  onSpeedChanged: (v) =>
-                                      setState(() => _editSpeed = v),
-                                  onOverwriteChanged: (v) =>
-                                      setState(() => _editOverwrite = v),
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType
+                                          .editTrimFade],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.editTrimFade, id),
+                                  onFadeInChanged: (v) {
+                                    setState(() => _editFadeInSec = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastEditFadeInSec: v,
+                                      ),
+                                    );
+                                  },
+                                  onFadeOutChanged: (v) {
+                                    setState(() => _editFadeOutSec = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastEditFadeOutSec: v,
+                                      ),
+                                    );
+                                  },
+                                  onSpeedChanged: (v) {
+                                    setState(() => _editSpeed = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastEditSpeed: v,
+                                      ),
+                                    );
+                                  },
+                                  onOverwriteChanged: (v) {
+                                    setState(() => _editOverwrite = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastEditOverwrite: v,
+                                      ),
+                                    );
+                                  },
                                   onPickOutputDir: () => _pickOutputDirInto(
                                     '選擇剪輯／淡入淡出／變速輸出目錄',
                                     (dir) => _editOutputDir = dir,
+                                    onAfterSetState: (dir) => _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastEditOutputDir: dir,
+                                      ),
+                                    ),
                                   ),
                                   onPreserveChanged: (v) => setState(
                                     () => _preserveFolderStructure = v,
@@ -2465,15 +2806,16 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.extractAudio),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.extractAudio),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _extractItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _extractStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) => _removeItemById(
+                                    ToolType.extractAudio,
+                                    id,
+                                  ),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType
+                                          .extractAudio],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.extractAudio, id),
                                   onBitrateChanged: (value) {
                                     setState(() => _extractBitrateKbps = value);
                                     _persistPrefs(
@@ -2522,15 +2864,13 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.denoise),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.denoise),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _denoiseItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _denoiseStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) =>
+                                      _removeItemById(ToolType.denoise, id),
                                   onItemTap: _openMp3Info,
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType.denoise],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.denoise, id),
                                   onPresetChanged: (value) {
                                     setState(() => _denoisePreset = value);
                                     _persistPrefs(
@@ -2581,26 +2921,58 @@ class _MainShellState extends State<MainShell> {
                                       _pickFolder(ToolType.convertFormat),
                                   onClearAll: () =>
                                       _clearToolList(ToolType.convertFormat),
-                                  onRemoveItem: (id) {
-                                    setState(() {
-                                      _convertItems.removeWhere(
-                                        (e) => e.id == id,
-                                      );
-                                      _convertStatuses.remove(id);
-                                    });
-                                  },
+                                  onRemoveItem: (id) => _removeItemById(
+                                    ToolType.convertFormat,
+                                    id,
+                                  ),
                                   onItemTap: _openMp3Info,
-                                  onBitrateChanged: (v) =>
-                                      setState(() => _convertBitrateKbps = v),
-                                  onSampleRateChanged: (v) =>
-                                      setState(() => _convertSampleRateHz = v),
-                                  onChannelsChanged: (v) =>
-                                      setState(() => _convertChannels = v),
-                                  onOverwriteChanged: (v) =>
-                                      setState(() => _convertOverwrite = v),
+                                  selectedItemId:
+                                      _selectedItemIdByTool[ToolType
+                                          .convertFormat],
+                                  onSelectItem: (id) =>
+                                      _selectItem(ToolType.convertFormat, id),
+                                  onBitrateChanged: (v) {
+                                    setState(() => _convertBitrateKbps = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastConvertBitrateKbps: v,
+                                      ),
+                                    );
+                                  },
+                                  onSampleRateChanged: (v) {
+                                    setState(() => _convertSampleRateHz = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastConvertSampleRateHz: v,
+                                        clearLastConvertSampleRate: v == null,
+                                      ),
+                                    );
+                                  },
+                                  onChannelsChanged: (v) {
+                                    setState(() => _convertChannels = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastConvertChannels: v,
+                                        clearLastConvertChannels: v == null,
+                                      ),
+                                    );
+                                  },
+                                  onOverwriteChanged: (v) {
+                                    setState(() => _convertOverwrite = v);
+                                    _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastConvertOverwrite: v,
+                                      ),
+                                    );
+                                  },
                                   onPickOutputDir: () => _pickOutputDirInto(
                                     '選擇音質規格轉換輸出目錄',
                                     (dir) => _convertOutputDir = dir,
+                                    onAfterSetState: (dir) => _persistPrefs(
+                                      widget.settings.copyWith(
+                                        lastConvertOutputDir: dir,
+                                      ),
+                                    ),
                                   ),
                                   onPreserveChanged: (v) => setState(
                                     () => _preserveFolderStructure = v,

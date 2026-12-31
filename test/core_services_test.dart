@@ -855,5 +855,98 @@ ffmpeg:
       final csv = AudioToolsService.buildHealthReportCsv(results);
       expect(csv, contains('"/m/""bad"",file.mp3"'));
     });
+
+    test(
+      'persists Wave 2/3 tool settings, clear flags, and session options',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('sc_w23_prefs_');
+        try {
+          final service = SettingsService(baseDirectory: tempDir);
+          const initial = AppSettings(
+            lastId3Overwrite: true,
+            lastId3OutputDir: '/out/id3',
+            lastConvertBitrateKbps: 320,
+            lastConvertSampleRateHz: 48000,
+            lastConvertChannels: 1,
+            lastConvertOverwrite: true,
+            lastConvertOutputDir: '/out/convert',
+            lastTrimThresholdDb: -35.0,
+            lastTrimMinDurationSec: 1.0,
+            lastTrimOverwrite: true,
+            lastTrimOutputDir: '/out/trim',
+            lastSplitThresholdDb: -45.0,
+            lastSplitMinSilenceSec: 2.0,
+            lastSplitOutputDir: '/out/split',
+            lastEditFadeInSec: 2.0,
+            lastEditFadeOutSec: 3.0,
+            lastEditSpeed: 1.5,
+            lastEditOverwrite: true,
+            lastEditOutputDir: '/out/edit',
+          );
+          await service.save(initial);
+          final loaded = await service.load();
+          expect(loaded.lastId3Overwrite, isTrue);
+          expect(loaded.lastId3OutputDir, '/out/id3');
+          expect(loaded.lastConvertBitrateKbps, 320);
+          expect(loaded.lastConvertSampleRateHz, 48000);
+          expect(loaded.lastConvertChannels, 1);
+          expect(loaded.lastConvertOverwrite, isTrue);
+          expect(loaded.lastConvertOutputDir, '/out/convert');
+          expect(loaded.lastTrimThresholdDb, -35.0);
+          expect(loaded.lastTrimMinDurationSec, 1.0);
+          expect(loaded.lastTrimOverwrite, isTrue);
+          expect(loaded.lastTrimOutputDir, '/out/trim');
+          expect(loaded.lastSplitThresholdDb, -45.0);
+          expect(loaded.lastSplitMinSilenceSec, 2.0);
+          expect(loaded.lastSplitOutputDir, '/out/split');
+          expect(loaded.lastEditFadeInSec, 2.0);
+          expect(loaded.lastEditFadeOutSec, 3.0);
+          expect(loaded.lastEditSpeed, 1.5);
+          expect(loaded.lastEditOverwrite, isTrue);
+          expect(loaded.lastEditOutputDir, '/out/edit');
+
+          final cleared = loaded.copyWith(
+            clearLastConvertSampleRate: true,
+            clearLastConvertChannels: true,
+          );
+          expect(cleared.lastConvertSampleRateHz, isNull);
+          expect(cleared.lastConvertChannels, isNull);
+
+          final sessionService = SessionService(baseDirectory: tempDir);
+          final now = DateTime.now();
+          await sessionService.save(
+            TaskSession(
+              id: 'w3_resume',
+              toolType: ToolType.convertFormat,
+              status: SessionStatus.running,
+              createdAt: now,
+              updatedAt: now,
+              items: const <TaskItem>[
+                TaskItem(
+                  id: 't1',
+                  sourcePath: '/in/song.mp3',
+                  outputPath: '/out/convert/song.mp3',
+                  status: TaskStatus.processing,
+                ),
+              ],
+              options: const <String, dynamic>{
+                'bitrateKbps': 320,
+                'sampleRateHz': 48000,
+                'channels': 2,
+                'overwriteOriginal': false,
+                'outputDir': '/out/convert',
+              },
+            ),
+          );
+          final recovered = await sessionService.recoverUnfinishedSession();
+          expect(recovered?.toolType, ToolType.convertFormat);
+          expect(recovered?.options['bitrateKbps'], 320);
+          expect(recovered?.options['sampleRateHz'], 48000);
+          expect(recovered?.options['outputDir'], '/out/convert');
+        } finally {
+          await tempDir.delete(recursive: true);
+        }
+      },
+    );
   });
 }

@@ -23,6 +23,8 @@ class HealthCheckView extends StatelessWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onExportTxt,
     required this.onExportCsv,
     required this.onStart,
@@ -41,6 +43,8 @@ class HealthCheckView extends StatelessWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final VoidCallback onExportTxt;
   final VoidCallback onExportCsv;
   final VoidCallback onStart;
@@ -70,6 +74,8 @@ class HealthCheckView extends StatelessWidget {
       onClearAll: onClearAll,
       onRemoveItem: onRemoveItem,
       onItemTap: onItemTap,
+      selectedItemId: selectedItemId,
+      onSelectItem: onSelectItem,
       extraHeaderLabel: '檢測結果',
       extraHeaderWidth: 210,
       extraRowDetail: (item) => resultsByPath[item.path]?.summary ?? '尚未掃描',

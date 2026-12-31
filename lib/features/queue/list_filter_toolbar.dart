@@ -225,3 +225,83 @@ class PlayPreviewButton extends StatelessWidget {
     );
   }
 }
+
+/// 清單列內的媒體資訊按鈕（單擊選取列、雙擊或點此按鈕開啟完整資訊對話框）。
+class RowInfoButton extends StatelessWidget {
+  const RowInfoButton({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioThemeScope.of(context);
+    return Semantics(
+      label: '檢視完整資訊',
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: SizedBox(
+            width: 24,
+            height: 24,
+            child: Icon(LucideIcons.info, size: 12.5, color: palette.textMuted),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 有檔案時拖曳進入工作區的浮動提示覆蓋條（`IgnorePointer` 不攔截 Drop 事件）。
+class DragHintOverlay extends StatelessWidget {
+  const DragHintOverlay({
+    super.key,
+    required this.visible,
+    this.label = '放開滑鼠以加入檔案或資料夾',
+  });
+
+  final bool visible;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioThemeScope.of(context);
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: visible ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+        child: Container(
+          color: palette.accent.withValues(alpha: 0.08),
+          alignment: Alignment.center,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            decoration: BoxDecoration(
+              color: palette.chromeBg.withValues(alpha: 0.96),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: palette.accent, width: 1.5),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(LucideIcons.upload, size: 16, color: palette.accent),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: StudioTypography.defaultFontFamily,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

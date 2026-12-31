@@ -32,6 +32,8 @@ class Id3EditorView extends StatelessWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onAutoNumberChanged,
     required this.onParseFromFilenameChanged,
     required this.onPickCoverImage,
@@ -64,6 +66,8 @@ class Id3EditorView extends StatelessWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<bool> onAutoNumberChanged;
   final ValueChanged<bool> onParseFromFilenameChanged;
   final VoidCallback onPickCoverImage;
@@ -97,6 +101,8 @@ class Id3EditorView extends StatelessWidget {
       onClearAll: onClearAll,
       onRemoveItem: onRemoveItem,
       onItemTap: onItemTap,
+      selectedItemId: selectedItemId,
+      onSelectItem: onSelectItem,
       extraHeaderLabel: '目前演出者 / 專輯',
       extraHeaderWidth: 180,
       extraRowDetail: (item) {

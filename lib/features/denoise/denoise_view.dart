@@ -30,6 +30,8 @@ class DenoiseView extends StatefulWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onPresetChanged,
     required this.onOverwriteChanged,
     required this.onPreserveFolderStructureChanged,
@@ -55,6 +57,8 @@ class DenoiseView extends StatefulWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<DenoisePreset> onPresetChanged;
   final ValueChanged<bool> onOverwriteChanged;
   final ValueChanged<bool> onPreserveFolderStructureChanged;
@@ -184,9 +188,17 @@ class _DenoiseViewState extends State<DenoiseView> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: widget.items.isEmpty
-                    ? _buildEmptyDropZone(palette)
-                    : _buildFileTable(palette),
+                child: Stack(
+                  children: [
+                    widget.items.isEmpty
+                        ? _buildEmptyDropZone(palette)
+                        : _buildFileTable(palette),
+                    if (_isDragging && widget.items.isNotEmpty)
+                      Positioned.fill(
+                        child: DragHintOverlay(visible: _isDragging),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -438,7 +450,10 @@ class _DenoiseViewState extends State<DenoiseView> {
           child: Row(
             children: [
               SizedBox(width: 42, child: _headerText('#', palette)),
-              Expanded(flex: 5, child: _headerText('檔案名稱（點擊查看資訊）', palette)),
+              Expanded(
+                flex: 5,
+                child: _headerText('檔案名稱（雙擊或點 ⓘ 查看資訊）', palette),
+              ),
               SizedBox(
                 width: 90,
                 child: _headerText('時長', palette, alignRight: true),
@@ -451,7 +466,7 @@ class _DenoiseViewState extends State<DenoiseView> {
                 width: 84,
                 child: _headerText('狀態', palette, alignRight: true),
               ),
-              const SizedBox(width: 62),
+              const SizedBox(width: 86),
             ],
           ),
         ),
@@ -462,17 +477,33 @@ class _DenoiseViewState extends State<DenoiseView> {
             itemBuilder: (context, index) {
               final item = visibleItems[index];
               final status = widget.itemStatuses[item.id];
+              final selected = widget.selectedItemId == item.id;
               return GestureDetector(
-                onTap: () => widget.onItemTap(item),
+                onTap: () {
+                  if (widget.onSelectItem != null) {
+                    widget.onSelectItem!(item.id);
+                  } else {
+                    widget.onItemTap(item);
+                  }
+                },
+                onDoubleTap: () => widget.onItemTap(item),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: index.isEven
-                          ? palette.workspaceBg
-                          : palette.chromeBg,
+                      color: selected
+                          ? palette.accentSoft
+                          : (index.isEven
+                                ? palette.workspaceBg
+                                : palette.chromeBg),
                       border: Border(
+                        left: BorderSide(
+                          color: selected
+                              ? palette.accent
+                              : const Color(0x00000000),
+                          width: 2.5,
+                        ),
                         bottom: BorderSide(color: palette.border, width: 1),
                       ),
                     ),
@@ -535,6 +566,7 @@ class _DenoiseViewState extends State<DenoiseView> {
                           ),
                         ),
                         const SizedBox(width: 6),
+                        RowInfoButton(onTap: () => widget.onItemTap(item)),
                         if (widget.onTogglePlay != null)
                           PlayPreviewButton(
                             isPlaying: widget.playingPath == item.path,

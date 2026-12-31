@@ -27,6 +27,8 @@ class ConvertFormatView extends StatelessWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onBitrateChanged,
     required this.onSampleRateChanged,
     required this.onChannelsChanged,
@@ -54,6 +56,8 @@ class ConvertFormatView extends StatelessWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<int> onBitrateChanged;
   final ValueChanged<int?> onSampleRateChanged;
   final ValueChanged<int?> onChannelsChanged;
@@ -88,6 +92,8 @@ class ConvertFormatView extends StatelessWidget {
       onClearAll: onClearAll,
       onRemoveItem: onRemoveItem,
       onItemTap: onItemTap,
+      selectedItemId: selectedItemId,
+      onSelectItem: onSelectItem,
       extraHeaderLabel: '目前規格',
       extraHeaderWidth: 120,
       extraRowDetail: (item) => item.formatSummary,

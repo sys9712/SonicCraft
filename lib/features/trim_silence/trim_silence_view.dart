@@ -26,6 +26,8 @@ class TrimSilenceView extends StatelessWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onThresholdChanged,
     required this.onMinDurationChanged,
     required this.onOverwriteChanged,
@@ -51,6 +53,8 @@ class TrimSilenceView extends StatelessWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final ValueChanged<double> onThresholdChanged;
   final ValueChanged<double> onMinDurationChanged;
   final ValueChanged<bool> onOverwriteChanged;
@@ -85,6 +89,8 @@ class TrimSilenceView extends StatelessWidget {
       onClearAll: onClearAll,
       onRemoveItem: onRemoveItem,
       onItemTap: onItemTap,
+      selectedItemId: selectedItemId,
+      onSelectItem: onSelectItem,
       bottomControls: Row(
         children: [
           Expanded(

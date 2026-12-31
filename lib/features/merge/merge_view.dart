@@ -38,6 +38,8 @@ class MergeView extends StatefulWidget {
     required this.onClearAll,
     required this.onRemoveItem,
     required this.onItemTap,
+    this.selectedItemId,
+    this.onSelectItem,
     required this.onReorder,
     required this.onSortModeChanged,
     required this.onNormalizeBeforeMergeChanged,
@@ -61,6 +63,8 @@ class MergeView extends StatefulWidget {
   final VoidCallback onClearAll;
   final ValueChanged<String> onRemoveItem;
   final ValueChanged<AudioFileItem> onItemTap;
+  final String? selectedItemId;
+  final ValueChanged<String>? onSelectItem;
   final void Function(int oldIndex, int newIndex) onReorder;
   final ValueChanged<MergeSortMode> onSortModeChanged;
   final ValueChanged<bool> onNormalizeBeforeMergeChanged;
@@ -234,9 +238,17 @@ class _MergeViewState extends State<MergeView> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: widget.items.isEmpty
-                    ? _buildEmptyDropZone(palette)
-                    : _buildReorderableTable(palette, offsets),
+                child: Stack(
+                  children: [
+                    widget.items.isEmpty
+                        ? _buildEmptyDropZone(palette)
+                        : _buildReorderableTable(palette, offsets),
+                    if (_isDragging && widget.items.isNotEmpty)
+                      Positioned.fill(
+                        child: DragHintOverlay(visible: _isDragging),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -462,7 +474,10 @@ class _MergeViewState extends State<MergeView> {
               const SizedBox(width: 24),
               SizedBox(width: 36, child: _headerText('#', palette)),
               SizedBox(width: 84, child: _headerText('起始時間', palette)),
-              Expanded(flex: 5, child: _headerText('檔案名稱（點擊查看資訊）', palette)),
+              Expanded(
+                flex: 5,
+                child: _headerText('檔案名稱（雙擊或點 ⓘ 查看資訊）', palette),
+              ),
               SizedBox(
                 width: 88,
                 child: _headerText('時長', palette, alignRight: true),
@@ -471,7 +486,7 @@ class _MergeViewState extends State<MergeView> {
                 width: 112,
                 child: _headerText('規格', palette, alignRight: true),
               ),
-              const SizedBox(width: 62),
+              const SizedBox(width: 86),
             ],
           ),
         ),
@@ -495,19 +510,35 @@ class _MergeViewState extends State<MergeView> {
               final entry = visibleEntries[index];
               final item = entry.item;
               final startOffset = offsets[entry.originalIndex];
+              final selected = widget.selectedItemId == item.id;
               return GestureDetector(
                 key: ValueKey<String>(item.id),
-                onTap: () => widget.onItemTap(item),
+                onTap: () {
+                  if (widget.onSelectItem != null) {
+                    widget.onSelectItem!(item.id);
+                  } else {
+                    widget.onItemTap(item);
+                  }
+                },
+                onDoubleTap: () => widget.onItemTap(item),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.click,
                   child: Container(
                     height: 38,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: index.isEven
-                          ? palette.workspaceBg
-                          : palette.chromeBg,
+                      color: selected
+                          ? palette.accentSoft
+                          : (index.isEven
+                                ? palette.workspaceBg
+                                : palette.chromeBg),
                       border: Border(
+                        left: BorderSide(
+                          color: selected
+                              ? palette.accent
+                              : const Color(0x00000000),
+                          width: 2.5,
+                        ),
                         bottom: BorderSide(color: palette.border, width: 1),
                       ),
                     ),
@@ -581,6 +612,7 @@ class _MergeViewState extends State<MergeView> {
                           ),
                         ),
                         const SizedBox(width: 6),
+                        RowInfoButton(onTap: () => widget.onItemTap(item)),
                         if (widget.onTogglePlay != null)
                           PlayPreviewButton(
                             isPlaying: widget.playingPath == item.path,

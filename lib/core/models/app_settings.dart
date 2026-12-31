@@ -28,6 +28,25 @@ class AppSettings {
     this.lastDenoisePreset = 'lightNoise',
     this.lastDenoiseOverwrite = true,
     this.lastDenoiseOutputDir,
+    this.lastId3Overwrite = false,
+    this.lastId3OutputDir,
+    this.lastConvertBitrateKbps = 192,
+    this.lastConvertSampleRateHz,
+    this.lastConvertChannels,
+    this.lastConvertOverwrite = false,
+    this.lastConvertOutputDir,
+    this.lastTrimThresholdDb = -40.0,
+    this.lastTrimMinDurationSec = 0.5,
+    this.lastTrimOverwrite = false,
+    this.lastTrimOutputDir,
+    this.lastSplitThresholdDb = -40.0,
+    this.lastSplitMinSilenceSec = 1.5,
+    this.lastSplitOutputDir,
+    this.lastEditFadeInSec = 0.0,
+    this.lastEditFadeOutSec = 0.0,
+    this.lastEditSpeed = 1.0,
+    this.lastEditOverwrite = false,
+    this.lastEditOutputDir,
   });
 
   final String themeId;
@@ -53,7 +72,7 @@ class AppSettings {
   /// 點選視窗關閉按鈕時是否縮至系統匣而非結束程式。
   final bool minimizeToTrayOnClose;
 
-  // 記憶上次工具參數
+  // 記憶上次工具參數（Wave 1 + Wave 2 + Wave 3）
   final double lastTargetLufs;
   final bool lastNormalizeOverwrite;
   final String? lastNormalizeOutputDir;
@@ -65,6 +84,25 @@ class AppSettings {
   final String lastDenoisePreset;
   final bool lastDenoiseOverwrite;
   final String? lastDenoiseOutputDir;
+  final bool lastId3Overwrite;
+  final String? lastId3OutputDir;
+  final int lastConvertBitrateKbps;
+  final int? lastConvertSampleRateHz;
+  final int? lastConvertChannels;
+  final bool lastConvertOverwrite;
+  final String? lastConvertOutputDir;
+  final double lastTrimThresholdDb;
+  final double lastTrimMinDurationSec;
+  final bool lastTrimOverwrite;
+  final String? lastTrimOutputDir;
+  final double lastSplitThresholdDb;
+  final double lastSplitMinSilenceSec;
+  final String? lastSplitOutputDir;
+  final double lastEditFadeInSec;
+  final double lastEditFadeOutSec;
+  final double lastEditSpeed;
+  final bool lastEditOverwrite;
+  final String? lastEditOutputDir;
 
   double get textScaleFactor => (uiFontSize / 13.0).clamp(0.85, 1.35);
 
@@ -101,6 +139,27 @@ class AppSettings {
     String? lastDenoisePreset,
     bool? lastDenoiseOverwrite,
     String? lastDenoiseOutputDir,
+    bool? lastId3Overwrite,
+    String? lastId3OutputDir,
+    int? lastConvertBitrateKbps,
+    int? lastConvertSampleRateHz,
+    bool clearLastConvertSampleRate = false,
+    int? lastConvertChannels,
+    bool clearLastConvertChannels = false,
+    bool? lastConvertOverwrite,
+    String? lastConvertOutputDir,
+    double? lastTrimThresholdDb,
+    double? lastTrimMinDurationSec,
+    bool? lastTrimOverwrite,
+    String? lastTrimOutputDir,
+    double? lastSplitThresholdDb,
+    double? lastSplitMinSilenceSec,
+    String? lastSplitOutputDir,
+    double? lastEditFadeInSec,
+    double? lastEditFadeOutSec,
+    double? lastEditSpeed,
+    bool? lastEditOverwrite,
+    String? lastEditOutputDir,
   }) {
     return AppSettings(
       themeId: themeId ?? this.themeId,
@@ -131,6 +190,32 @@ class AppSettings {
       lastDenoisePreset: lastDenoisePreset ?? this.lastDenoisePreset,
       lastDenoiseOverwrite: lastDenoiseOverwrite ?? this.lastDenoiseOverwrite,
       lastDenoiseOutputDir: lastDenoiseOutputDir ?? this.lastDenoiseOutputDir,
+      lastId3Overwrite: lastId3Overwrite ?? this.lastId3Overwrite,
+      lastId3OutputDir: lastId3OutputDir ?? this.lastId3OutputDir,
+      lastConvertBitrateKbps:
+          lastConvertBitrateKbps ?? this.lastConvertBitrateKbps,
+      lastConvertSampleRateHz: clearLastConvertSampleRate
+          ? null
+          : (lastConvertSampleRateHz ?? this.lastConvertSampleRateHz),
+      lastConvertChannels: clearLastConvertChannels
+          ? null
+          : (lastConvertChannels ?? this.lastConvertChannels),
+      lastConvertOverwrite: lastConvertOverwrite ?? this.lastConvertOverwrite,
+      lastConvertOutputDir: lastConvertOutputDir ?? this.lastConvertOutputDir,
+      lastTrimThresholdDb: lastTrimThresholdDb ?? this.lastTrimThresholdDb,
+      lastTrimMinDurationSec:
+          lastTrimMinDurationSec ?? this.lastTrimMinDurationSec,
+      lastTrimOverwrite: lastTrimOverwrite ?? this.lastTrimOverwrite,
+      lastTrimOutputDir: lastTrimOutputDir ?? this.lastTrimOutputDir,
+      lastSplitThresholdDb: lastSplitThresholdDb ?? this.lastSplitThresholdDb,
+      lastSplitMinSilenceSec:
+          lastSplitMinSilenceSec ?? this.lastSplitMinSilenceSec,
+      lastSplitOutputDir: lastSplitOutputDir ?? this.lastSplitOutputDir,
+      lastEditFadeInSec: lastEditFadeInSec ?? this.lastEditFadeInSec,
+      lastEditFadeOutSec: lastEditFadeOutSec ?? this.lastEditFadeOutSec,
+      lastEditSpeed: lastEditSpeed ?? this.lastEditSpeed,
+      lastEditOverwrite: lastEditOverwrite ?? this.lastEditOverwrite,
+      lastEditOutputDir: lastEditOutputDir ?? this.lastEditOutputDir,
     );
   }
 
@@ -155,6 +240,25 @@ class AppSettings {
       'lastDenoisePreset': lastDenoisePreset,
       'lastDenoiseOverwrite': lastDenoiseOverwrite,
       'lastDenoiseOutputDir': lastDenoiseOutputDir,
+      'lastId3Overwrite': lastId3Overwrite,
+      'lastId3OutputDir': lastId3OutputDir,
+      'lastConvertBitrateKbps': lastConvertBitrateKbps,
+      'lastConvertSampleRateHz': lastConvertSampleRateHz,
+      'lastConvertChannels': lastConvertChannels,
+      'lastConvertOverwrite': lastConvertOverwrite,
+      'lastConvertOutputDir': lastConvertOutputDir,
+      'lastTrimThresholdDb': lastTrimThresholdDb,
+      'lastTrimMinDurationSec': lastTrimMinDurationSec,
+      'lastTrimOverwrite': lastTrimOverwrite,
+      'lastTrimOutputDir': lastTrimOutputDir,
+      'lastSplitThresholdDb': lastSplitThresholdDb,
+      'lastSplitMinSilenceSec': lastSplitMinSilenceSec,
+      'lastSplitOutputDir': lastSplitOutputDir,
+      'lastEditFadeInSec': lastEditFadeInSec,
+      'lastEditFadeOutSec': lastEditFadeOutSec,
+      'lastEditSpeed': lastEditSpeed,
+      'lastEditOverwrite': lastEditOverwrite,
+      'lastEditOutputDir': lastEditOutputDir,
     };
   }
 
@@ -185,6 +289,32 @@ class AppSettings {
       lastDenoisePreset: json['lastDenoisePreset'] as String? ?? 'lightNoise',
       lastDenoiseOverwrite: json['lastDenoiseOverwrite'] as bool? ?? true,
       lastDenoiseOutputDir: json['lastDenoiseOutputDir'] as String?,
+      lastId3Overwrite: json['lastId3Overwrite'] as bool? ?? false,
+      lastId3OutputDir: json['lastId3OutputDir'] as String?,
+      lastConvertBitrateKbps:
+          (json['lastConvertBitrateKbps'] as num?)?.toInt() ?? 192,
+      lastConvertSampleRateHz: (json['lastConvertSampleRateHz'] as num?)
+          ?.toInt(),
+      lastConvertChannels: (json['lastConvertChannels'] as num?)?.toInt(),
+      lastConvertOverwrite: json['lastConvertOverwrite'] as bool? ?? false,
+      lastConvertOutputDir: json['lastConvertOutputDir'] as String?,
+      lastTrimThresholdDb:
+          (json['lastTrimThresholdDb'] as num?)?.toDouble() ?? -40.0,
+      lastTrimMinDurationSec:
+          (json['lastTrimMinDurationSec'] as num?)?.toDouble() ?? 0.5,
+      lastTrimOverwrite: json['lastTrimOverwrite'] as bool? ?? false,
+      lastTrimOutputDir: json['lastTrimOutputDir'] as String?,
+      lastSplitThresholdDb:
+          (json['lastSplitThresholdDb'] as num?)?.toDouble() ?? -40.0,
+      lastSplitMinSilenceSec:
+          (json['lastSplitMinSilenceSec'] as num?)?.toDouble() ?? 1.5,
+      lastSplitOutputDir: json['lastSplitOutputDir'] as String?,
+      lastEditFadeInSec: (json['lastEditFadeInSec'] as num?)?.toDouble() ?? 0.0,
+      lastEditFadeOutSec:
+          (json['lastEditFadeOutSec'] as num?)?.toDouble() ?? 0.0,
+      lastEditSpeed: (json['lastEditSpeed'] as num?)?.toDouble() ?? 1.0,
+      lastEditOverwrite: json['lastEditOverwrite'] as bool? ?? false,
+      lastEditOutputDir: json['lastEditOutputDir'] as String?,
     );
   }
 }

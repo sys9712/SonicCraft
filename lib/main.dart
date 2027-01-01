@@ -27,6 +27,10 @@ Future<void> main() async {
     if (window != null) {
       window.title = '音律工坊 · SonicCraft';
       window.titleBarStyle = TitleBarStyle.hidden;
+      // cnativeapi 0.6.4 的 TitleBarStyle.hidden 預設會隱藏系統紅綠燈按鈕，macOS 需顯式開啟。
+      if (Platform.isMacOS) {
+        window.isWindowControlButtonsVisible = true;
+      }
       window.backgroundColor = const Color(0xFF111113).toNative();
       window.minimumSize = const Size(1040, 680).toNative();
       window.setSize(const Size(1200, 760).toNative(), false);

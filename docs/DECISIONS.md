@@ -62,4 +62,5 @@
 14. **`charset 2.0.1` 的 `EucJPCodec` 與半形片假名誤判** → `EucJPCodec` 使用位置建構子 `const EucJPCodec()` 且 `_allowMalformed` 邏輯相反，截斷位元組可能拋出 `RangeError`，需以 `try/catch`、拒絕 `U+FFFD` 與 round-trip 檢查保護；日文／雙重亂碼評分只計全形平假名／片假名並扣半形片假名分，避免誤判「台灣皇后白雲裡面」等繁體中文或將 EUC-JP 誤認成 Shift_JIS。
 15. **POSIX `fcntl()` 檔案鎖為行程級（per-process）** → `SingleInstanceService` 測試若只靠 `FileLock.exclusive` 在同行程會失效，因此必須先嘗試連線 loopback wakeup socket，再取得獨佔檔案鎖。
 16. **全域 `CallbackShortcuts` 攔截 `Delete`/`Backspace` 劫持輸入框** → 改用 `Focus.onKeyEvent` 檢查 `FocusManager.instance.primaryFocus?.context` 是否為或位於 `EditableText` 內，是則回傳 `KeyEventResult.ignored`。
-17. **macOS 打包權限** → 隨 App 打包的 `ffmpeg` / `ffprobe` / `ffplay` 需確保具備執行權限（`chmod +x`），正式發布時一併簽署。
+17. **`cnativeapi 0.6.4` 設定 `TitleBarStyle.hidden` 會連帶隱藏 macOS 紅綠燈按鈕** → 不同於舊版 `windowManager.setTitleBarStyle()` 預設 `windowButtonVisibility: true`，新版屬性 API 會將 `kWindowButtonsVisibleKey` 設為 `@NO`；macOS 必須在 `window.titleBarStyle = TitleBarStyle.hidden;` **之後**補上 `window.isWindowControlButtonsVisible = true;`（且不可放在 Windows/Linux 以免顯示原生按鈕）。
+18. **macOS 打包權限** → 隨 App 打包的 `ffmpeg` / `ffprobe` / `ffplay` 需確保具備執行權限（`chmod +x`），正式發布時一併簽署。

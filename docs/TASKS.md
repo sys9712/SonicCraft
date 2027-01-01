@@ -44,11 +44,13 @@
 - [x] **全工具 `_resumeUnfinishedSession` 擴充**：`TaskSession.options` 儲存各工具執行參數；重啟偵測未完成任務時可切換至對應工具頁並還原清單／狀態／參數（`normalize` 自動續跑，其餘工具還原清單供確認後繼續，`merge` 安全切回頁面並提示重加完整清單）
 - [x] 同步更新 `README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/RULES.md`、`docs/DECISIONS.md`、`docs/ANTIGRAVITY_BUILD_SPEC.md`、`docs/TASKS.md`，並已將 5 份 `.md` 檔覆蓋回 Google Drive
 - [x] 重新在雲端編譯最新版 Linux x64 Release 並上傳覆蓋 Google Drive `SonicCraft-linux-x64.tar.gz`
+- [x] **修復 macOS 標題列紅綠燈按鈕消失問題**：`lib/main.dart` 在 `window.titleBarStyle = TitleBarStyle.hidden;` 後補上 `if (Platform.isMacOS) window.isWindowControlButtonsVisible = true;`（因 `cnativeapi 0.6.4` 預設會將 `kWindowButtonsVisibleKey` 設為 `@NO`）
 
 ---
 
 ## 尚未完成（待驗證／待打包）
 
+- [ ] 重新在 GitHub Actions（`macos-15-intel`）編譯 macOS 版並實機確認紅綠燈按鈕顯示與操作（關閉／最小化／縮放）
 - [ ] 使用真實 `ffmpeg` / `ffprobe` / `ffplay` 進行端對端實測（涵蓋全部 11 項工具、封面替換、靜音分段準確度、試聽回退與任務中止／續傳清暫存）
 - [ ] 桌面實機目視檢查 4 組可折疊側欄、色條／Hover 動畫、選取高亮／`Delete` 鍵、浮動拖曳提示條、15 主題 3×5 網格與系統匣互動
 - [ ] 隨各平台發布包打包靜態 `ffmpeg` / `ffprobe` / `ffplay`（含 macOS 執行權限與簽署）

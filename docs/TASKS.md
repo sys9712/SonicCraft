@@ -5,7 +5,7 @@
 ## 目前狀態
 - **專案名稱**：音律工坊 · SonicCraft（`https://github.com/sys9712/SonicCraft`）
 - **目前階段**：**Wave 1、Wave 2、Wave 3 與 4 項體驗微項全數已完成（共 11 項工具 + 設定頁）**
-- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**28/28 passed**）；Linux x64 Release 已重新編譯並上傳覆蓋 Google Drive；macOS GitHub Actions（`macos-15-intel`）前版已通過（Run `#52785004299`）。
+- **驗證狀態**：`dart format .`、`flutter analyze`（`No issues found!`）、`flutter test`（**29/29 passed**）；Google Drive 目前同步至文件 `4532b2b`、Linux x64 Release 壓縮包 `d244bb9`；macOS GitHub Actions（`macos-15-intel`）前版已通過（Run `#52785004299`）。
 
 ---
 
@@ -45,6 +45,7 @@
 - [x] 同步更新 `README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/RULES.md`、`docs/DECISIONS.md`、`docs/ANTIGRAVITY_BUILD_SPEC.md`、`docs/TASKS.md`，並已將 5 份 `.md` 檔覆蓋回 Google Drive
 - [x] 重新在雲端編譯最新版 Linux x64 Release 並上傳覆蓋 Google Drive `SonicCraft-linux-x64.tar.gz`
 - [x] **修復 macOS 標題列紅綠燈按鈕消失問題**：`lib/main.dart` 在 `window.titleBarStyle = TitleBarStyle.hidden;` 後補上 `if (Platform.isMacOS) window.isWindowControlButtonsVisible = true;`（因 `cnativeapi 0.6.4` 預設會將 `kWindowButtonsVisibleKey` 設為 `@NO`）
+- [x] **新增 4 種可切換介面質感（跨 15 種主題相容）**：`標準` / `Glassmorphism` / `Neumorphism / Soft UI` / `Claymorphism`（`StudioSurfaceStyle` + `StudioSurfacePanel` / `StudioChromeSurface` / `StudioAmbientBackdrop`），持久化於 `AppSettings.surfaceStyle`（`settings.json`），設定頁提供即時預覽卡片，已套用至主框架、側欄、底部任務列、篩選列與全部 11 個工具頁；`BackdropFilter` 僅於 `Glassmorphism` 模式啟用（補齊單元測試，29/29 passed）
 
 ---
 
@@ -52,7 +53,8 @@
 
 - [ ] 重新在 GitHub Actions（`macos-15-intel`）編譯 macOS 版並實機確認紅綠燈按鈕顯示與操作（關閉／最小化／縮放）
 - [ ] 使用真實 `ffmpeg` / `ffprobe` / `ffplay` 進行端對端實測（涵蓋全部 11 項工具、封面替換、靜音分段準確度、試聽回退與任務中止／續傳清暫存）
-- [ ] 桌面實機目視檢查 4 組可折疊側欄、色條／Hover 動畫、選取高亮／`Delete` 鍵、浮動拖曳提示條、15 主題 3×5 網格與系統匣互動
+- [ ] 桌面實機目視檢查 4 種介面質感 × 15 主題（8 暗／7 亮）的模糊、陰影對比度與 GPU 效能，以及 4 組可折疊側欄、色條／Hover 動畫、選取高亮／`Delete` 鍵、浮動拖曳提示條與系統匣互動
+- [ ] 同步最新文件與重新編譯 Linux x64 Release 上傳覆蓋 Google Drive（目前 Drive 文件停在 `4532b2b`、Linux 壓縮包停在 `d244bb9`）
 - [ ] 隨各平台發布包打包靜態 `ffmpeg` / `ffprobe` / `ffplay`（含 macOS 執行權限與簽署）
 
 ## 交接備註

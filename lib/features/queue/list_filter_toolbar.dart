@@ -94,11 +94,19 @@ class ListFilterToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: palette.chromeBg,
+        color: switch (surfaceStyle) {
+          StudioSurfaceStyle.standard => palette.chromeBg,
+          StudioSurfaceStyle.glass =>
+            palette.isLight ? const Color(0x18FFFFFF) : const Color(0x14FFFFFF),
+          StudioSurfaceStyle.neumorphism => const Color(0x00000000),
+          StudioSurfaceStyle.clay =>
+            palette.isLight ? const Color(0x28FFFFFF) : const Color(0x0CFFFFFF),
+        },
         border: Border(bottom: BorderSide(color: palette.border, width: 1)),
       ),
       child: Row(

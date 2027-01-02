@@ -75,6 +75,7 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     final visibleItems = filterAndSortItems(
       items: widget.items,
       query: _searchQuery,
@@ -86,13 +87,10 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
     return Column(
       children: [
         // 48px 工具列
-        Container(
+        StudioChromeSurface(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: palette.workspaceBg,
-            border: Border(bottom: BorderSide(color: palette.border, width: 1)),
-          ),
+          bottom: true,
           child: Row(
             children: [
               Icon(widget.icon, size: 16, color: palette.accent),
@@ -109,10 +107,9 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
               const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: palette.surfaceBg,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: palette.border, width: 1),
+                decoration: surfaceStyle.chipDecoration(
+                  palette,
+                  selected: false,
                 ),
                 child: Text(
                   widget.badgeText ?? '${widget.items.length} 個檔案',
@@ -177,18 +174,9 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
             },
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: widget.items.isEmpty
-                      ? palette.surfaceBg
-                      : palette.workspaceBg,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: _isDragging ? palette.accent : palette.border,
-                    width: 1,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
+              child: StudioSurfacePanel(
+                selected: _isDragging,
+                subtle: widget.items.isEmpty,
                 child: Stack(
                   children: [
                     widget.items.isEmpty
@@ -205,12 +193,9 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
           ),
         ),
         // 底部控制條（依內容自適應單排或多排，固定細邊框）
-        Container(
+        StudioChromeSurface(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          decoration: BoxDecoration(
-            color: palette.chromeBg,
-            border: Border(top: BorderSide(color: palette.border, width: 1)),
-          ),
+          top: true,
           child: widget.bottomControls,
         ),
       ],
@@ -263,6 +248,7 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
   }
 
   Widget _buildTable(StudioPalette palette, List<AudioFileItem> visibleItems) {
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     final hasExtra = widget.extraRowDetail != null;
     return Column(
       children: [
@@ -280,7 +266,9 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: palette.surfaceBg,
+            color: surfaceStyle == StudioSurfaceStyle.standard
+                ? palette.surfaceBg
+                : const Color(0x00000000),
             border: Border(bottom: BorderSide(color: palette.border, width: 1)),
           ),
           child: Row(
@@ -321,11 +309,11 @@ class _AudioToolScaffoldState extends State<AudioToolScaffold> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: selected
-                          ? palette.accentSoft
-                          : (index.isEven
-                                ? palette.workspaceBg
-                                : palette.chromeBg),
+                      color: surfaceStyle.rowBackground(
+                        palette,
+                        isEven: index.isEven,
+                        selected: selected,
+                      ),
                       border: Border(
                         left: BorderSide(
                           color: selected

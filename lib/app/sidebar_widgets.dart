@@ -113,15 +113,27 @@ class _SidebarNavItemState extends State<SidebarNavItem> {
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
+    final style = StudioThemeScope.styleOf(context);
     final active = widget.selected;
     final hovered = _hovered && !widget.disabled;
 
-    // 色條與選中底色刻意分層：色條採飽和 accent，底色採淡化 accentSoft + 淡邊框。
+    // 色條與選中底色刻意分層：色條採飽和 accent，底色採淡化 accentSoft + 淡邊框或浮雕/陶土陰影。
+    final activeDecoration = style.chipDecoration(
+      p,
+      selected: true,
+      radius: style.controlRadius + 1,
+    );
     final bgColor = active
-        ? p.accentSoft
-        : (hovered ? p.hoverBg : const Color(0x00000000));
+        ? activeDecoration.color
+        : (hovered
+              ? (style == StudioSurfaceStyle.glass
+                    ? p.hoverBg.withValues(alpha: 0.45)
+                    : p.hoverBg)
+              : const Color(0x00000000));
     final borderColor = active
-        ? p.accent.withValues(alpha: 0.30)
+        ? p.accent.withValues(
+            alpha: style == StudioSurfaceStyle.clay ? 0.55 : 0.30,
+          )
         : (hovered ? p.border : const Color(0x00000000));
     final barHeight = active ? 22.0 : (hovered ? 12.0 : 0.0);
     final barColor = active
@@ -146,9 +158,14 @@ class _SidebarNavItemState extends State<SidebarNavItem> {
           height: 36,
           margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
           decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: borderColor, width: 1),
+            color: active ? bgColor : bgColor,
+            gradient: active ? activeDecoration.gradient : null,
+            borderRadius: BorderRadius.circular(style.controlRadius + 1),
+            border: Border.all(
+              color: borderColor,
+              width: (active && style == StudioSurfaceStyle.clay) ? 1.2 : 1,
+            ),
+            boxShadow: active ? activeDecoration.boxShadow : null,
           ),
           child: Row(
             children: [

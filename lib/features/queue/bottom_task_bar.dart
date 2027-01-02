@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
@@ -83,6 +84,7 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     final session = widget.activeSession;
     final progressPct = session != null && session.totalCount > 0
         ? (session.progress * 100).round()
@@ -100,14 +102,11 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
         ? widget.statusSummary
         : (latestLog ?? '就緒 — 拖入 MP3 檔案或資料夾開始處理');
 
-    return AnimatedContainer(
+    final bar = AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
       height: _expanded ? _expandedHeight : _collapsedHeight,
-      decoration: BoxDecoration(
-        color: palette.chromeBg,
-        border: Border(top: BorderSide(color: palette.border, width: 1)),
-      ),
+      decoration: surfaceStyle.chromeDecoration(palette, top: true),
       child: Column(
         children: [
           SizedBox(
@@ -415,5 +414,17 @@ class _BottomTaskBarState extends State<BottomTaskBar> {
         ],
       ),
     );
+    if (surfaceStyle.blurSigma > 0) {
+      return ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: surfaceStyle.blurSigma,
+            sigmaY: surfaceStyle.blurSigma,
+          ),
+          child: bar,
+        ),
+      );
+    }
+    return bar;
   }
 }

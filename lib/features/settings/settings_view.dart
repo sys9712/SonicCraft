@@ -5,7 +5,7 @@ import '../../app/theme.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/services/binary_locator.dart';
 
-/// 系統設定頁：FFmpeg/FFprobe 偵測與安裝、10 種主題切換、字型大小、繁簡與系統匣設定。
+/// 系統設定頁：FFmpeg/FFprobe 偵測與安裝、15 種主題與 4 種質感切換、字型大小、繁簡與系統匣設定。
 class SettingsView extends StatelessWidget {
   const SettingsView({
     super.key,
@@ -58,6 +58,7 @@ class SettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = StudioThemeScope.of(context);
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     final busy = isCheckingEnv || isCheckingUpdate || isInstallingFfmpeg;
     final installed = envStatus?.isReady ?? false;
     final hasUpdate = updateStatus?.updateAvailable ?? false;
@@ -65,13 +66,10 @@ class SettingsView extends StatelessWidget {
     return Column(
       children: [
         // 頂部標題列（48px，含返回主頁按鈕）
-        Container(
+        StudioChromeSurface(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: palette.workspaceBg,
-            border: Border(bottom: BorderSide(color: palette.border, width: 1)),
-          ),
+          bottom: true,
           child: Row(
             children: [
               ShadButton.outline(
@@ -290,15 +288,10 @@ class SettingsView extends StatelessWidget {
                                   child: Container(
                                     width: itemWidth,
                                     padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      color: preset.surfaceBg,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: selected
-                                            ? preset.accent
-                                            : palette.borderStrong,
-                                        width: selected ? 1.8 : 1,
-                                      ),
+                                    decoration: surfaceStyle.panelDecoration(
+                                      preset,
+                                      selected: selected,
+                                      radius: surfaceStyle.controlRadius + 2,
                                     ),
                                     child: Column(
                                       crossAxisAlignment:
@@ -336,6 +329,41 @@ class SettingsView extends StatelessWidget {
                                       ],
                                     ),
                                   ),
+                                ),
+                              );
+                            }).toList(),
+                          );
+                        },
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // 區塊 2.5：介面質感切換（標準 / Glassmorphism / Neumorphism / Claymorphism）
+                    _SectionCard(
+                      palette: palette,
+                      icon: LucideIcons.layers,
+                      title: '介面質感（4 種風格）',
+                      subtitle: '可搭配上方任一暗色或亮色主題即時切換並自動儲存。',
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          const columns = 4;
+                          const spacing = 12.0;
+                          final cardWidth =
+                              (constraints.maxWidth - spacing * (columns - 1)) /
+                              columns;
+                          return Wrap(
+                            spacing: spacing,
+                            runSpacing: spacing,
+                            children: StudioSurfaceStyle.values.map((preset) {
+                              final selected = surfaceStyle == preset;
+                              return _SurfaceStyleCard(
+                                palette: palette,
+                                stylePreset: preset,
+                                width: cardWidth,
+                                selected: selected,
+                                onTap: () => onSettingsChanged(
+                                  settings.copyWith(surfaceStyle: preset.id),
                                 ),
                               );
                             }).toList(),
@@ -503,44 +531,163 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
+    final surfaceStyle = StudioThemeScope.styleOf(context);
+    return StudioSurfacePanel(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: palette.surfaceBg,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: palette.border, width: 1),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 15, color: palette.accent),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: StudioTypography.defaultFontFamily,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontFamily: StudioTypography.defaultFontFamily,
+                fontSize: 12,
+                color: palette.textSecondary,
+              ),
+            ),
+            SizedBox(height: surfaceStyle == StudioSurfaceStyle.clay ? 16 : 14),
+            child,
+          ],
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    );
+  }
+}
+
+class _SurfaceStyleCard extends StatelessWidget {
+  const _SurfaceStyleCard({
+    required this.palette,
+    required this.stylePreset,
+    required this.width,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final StudioPalette palette;
+  final StudioSurfaceStyle stylePreset;
+  final double width;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final previewBg = stylePreset == StudioSurfaceStyle.glass
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              palette.accent.withValues(alpha: palette.isLight ? 0.30 : 0.42),
+              palette.workspaceBg,
+              palette.success.withValues(alpha: palette.isLight ? 0.22 : 0.26),
+            ],
+          )
+        : null;
+    return GestureDetector(
+      onTap: onTap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          width: width,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: stylePreset == StudioSurfaceStyle.glass
+                ? null
+                : palette.workspaceBg,
+            gradient: previewBg,
+            borderRadius: BorderRadius.circular(stylePreset.cardRadius * 0.75),
+            border: Border.all(
+              color: selected ? palette.accent : palette.border,
+              width: selected ? 1.8 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 15, color: palette.accent),
-              const SizedBox(width: 8),
+              // 以該質感本身繪製迷你示範卡片
+              Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: stylePreset.panelDecoration(
+                  palette,
+                  radius: stylePreset.controlRadius + 2,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: palette.accent,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Container(
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: palette.textSecondary.withValues(alpha: 0.38),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      stylePreset.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: StudioTypography.defaultFontFamily,
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected ? palette.accent : palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (selected)
+                    Icon(LucideIcons.check, size: 13, color: palette.accent),
+                ],
+              ),
+              const SizedBox(height: 3),
               Text(
-                title,
+                stylePreset.subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontFamily: StudioTypography.defaultFontFamily,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: palette.textPrimary,
+                  fontSize: 10.5,
+                  color: palette.textMuted,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontFamily: StudioTypography.defaultFontFamily,
-              fontSize: 12,
-              color: palette.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 14),
-          child,
-        ],
+        ),
       ),
     );
   }
@@ -561,6 +708,7 @@ class _BinaryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     final installed = info?.installed == true;
     final dotColor = checking
         ? palette.warning
@@ -575,11 +723,7 @@ class _BinaryRow extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: palette.chromeBg,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: palette.border, width: 1),
-      ),
+      decoration: surfaceStyle.chipDecoration(palette, selected: false),
       child: Row(
         children: [
           Container(
@@ -649,20 +793,14 @@ class _FontSizeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     return GestureDetector(
       onTap: onTap,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? palette.accentSoft : palette.chromeBg,
-            borderRadius: BorderRadius.circular(5),
-            border: Border.all(
-              color: selected ? palette.accent : palette.border,
-              width: 1,
-            ),
-          ),
+          decoration: surfaceStyle.chipDecoration(palette, selected: selected),
           child: Text(
             '${sizePx.round()}',
             style: StudioTypography.tabular(

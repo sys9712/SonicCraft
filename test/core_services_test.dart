@@ -948,5 +948,55 @@ ffmpeg:
         }
       },
     );
+
+    test(
+      'supports 4 surface styles, distinct decorations, and persists choice',
+      () async {
+        expect(StudioSurfaceStyle.values.length, 4);
+        expect(
+          resolveStudioSurfaceStyle('unknown_style'),
+          StudioSurfaceStyle.standard,
+        );
+        expect(resolveStudioSurfaceStyle('glass'), StudioSurfaceStyle.glass);
+        expect(
+          resolveStudioSurfaceStyle('neumorphism'),
+          StudioSurfaceStyle.neumorphism,
+        );
+        expect(resolveStudioSurfaceStyle('clay'), StudioSurfaceStyle.clay);
+
+        final dark = resolveStudioTheme('dark_studio');
+        expect(StudioSurfaceStyle.standard.blurSigma, 0);
+        expect(StudioSurfaceStyle.glass.blurSigma, greaterThan(0));
+        expect(
+          StudioSurfaceStyle.standard.panelDecoration(dark).boxShadow,
+          isNull,
+        );
+        expect(
+          StudioSurfaceStyle.neumorphism
+              .panelDecoration(dark)
+              .boxShadow
+              ?.length,
+          2,
+        );
+        expect(
+          StudioSurfaceStyle.clay.panelDecoration(dark).gradient,
+          isNotNull,
+        );
+        expect(
+          StudioSurfaceStyle.clay.cardRadius,
+          greaterThan(StudioSurfaceStyle.standard.cardRadius),
+        );
+
+        final tempDir = await Directory.systemTemp.createTemp('sc_surface_');
+        try {
+          final service = SettingsService(baseDirectory: tempDir);
+          await service.save(const AppSettings(surfaceStyle: 'clay'));
+          final loaded = await service.load();
+          expect(loaded.surfaceStyle, 'clay');
+        } finally {
+          await tempDir.delete(recursive: true);
+        }
+      },
+    );
   });
 }

@@ -10,6 +10,7 @@ import '../utils/path_utils.dart';
 class AppSettings {
   const AppSettings({
     this.themeId = 'dark_studio',
+    this.surfaceStyle = 'standard',
     this.uiFontSize = 13.0,
     this.customFfmpegDir,
     this.autoConvertS2T = false,
@@ -50,6 +51,9 @@ class AppSettings {
   });
 
   final String themeId;
+
+  /// 介面表面質感模式：`standard` / `glass` / `neumorphism` / `clay`。
+  final String surfaceStyle;
 
   /// 介面基準字型大小（11.0 ~ 17.0 px）。
   final double uiFontSize;
@@ -120,6 +124,7 @@ class AppSettings {
 
   AppSettings copyWith({
     String? themeId,
+    String? surfaceStyle,
     double? uiFontSize,
     String? customFfmpegDir,
     bool clearCustomFfmpegDir = false,
@@ -163,6 +168,7 @@ class AppSettings {
   }) {
     return AppSettings(
       themeId: themeId ?? this.themeId,
+      surfaceStyle: surfaceStyle ?? this.surfaceStyle,
       uiFontSize: (uiFontSize ?? this.uiFontSize).clamp(11.0, 17.0),
       customFfmpegDir: clearCustomFfmpegDir
           ? null
@@ -222,6 +228,7 @@ class AppSettings {
   Map<String, dynamic> toJson() {
     return {
       'themeId': themeId,
+      'surfaceStyle': surfaceStyle,
       'uiFontSize': uiFontSize,
       'customFfmpegDir': customFfmpegDir,
       'autoConvertS2T': autoConvertS2T,
@@ -265,6 +272,7 @@ class AppSettings {
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     return AppSettings(
       themeId: json['themeId'] as String? ?? 'dark_studio',
+      surfaceStyle: json['surfaceStyle'] as String? ?? 'standard',
       uiFontSize: ((json['uiFontSize'] as num?)?.toDouble() ?? 13.0).clamp(
         11.0,
         17.0,

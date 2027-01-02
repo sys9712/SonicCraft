@@ -97,9 +97,11 @@ class _Mp3ToolboxAppState extends State<Mp3ToolboxApp> {
   @override
   Widget build(BuildContext context) {
     final palette = resolveStudioTheme(_settings.themeId);
-    final theme = buildStudioTheme(palette);
+    final surfaceStyle = resolveStudioSurfaceStyle(_settings.surfaceStyle);
+    final theme = buildStudioTheme(palette, surfaceStyle: surfaceStyle);
     return StudioThemeScope(
       palette: palette,
+      surfaceStyle: surfaceStyle,
       child: ShadApp(
         title: '音律工坊 · SonicCraft',
         debugShowCheckedModeBanner: false,
@@ -2327,8 +2329,7 @@ class _MainShellState extends State<MainShell> {
           if (_removeSelectedItem()) return KeyEventResult.handled;
           return KeyEventResult.ignored;
         },
-        child: Container(
-          color: palette.workspaceBg,
+        child: StudioAmbientBackdrop(
           child: Column(
             children: [
               _buildTitleBar(palette),
@@ -3040,12 +3041,9 @@ class _MainShellState extends State<MainShell> {
 
   Widget _buildTitleBar(StudioPalette palette) {
     return DragToMoveArea(
-      child: Container(
+      child: StudioChromeSurface(
         height: 38,
-        decoration: BoxDecoration(
-          color: palette.chromeBg,
-          border: Border(bottom: BorderSide(color: palette.border, width: 1)),
-        ),
+        bottom: true,
         child: Row(
           children: [
             if (Platform.isMacOS) const SizedBox(width: 68),
@@ -3124,12 +3122,9 @@ class _MainShellState extends State<MainShell> {
     final ffmpegMissing = _envStatus != null && !_envStatus!.isReady;
     final runningTool = _isRunning ? _activeSession?.toolType : null;
 
-    return Container(
+    return StudioChromeSurface(
       width: 214,
-      decoration: BoxDecoration(
-        color: palette.chromeBg,
-        border: Border(right: BorderSide(color: palette.border, width: 1)),
-      ),
+      right: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

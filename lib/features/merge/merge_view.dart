@@ -108,13 +108,10 @@ class _MergeViewState extends State<MergeView> {
 
     return Column(
       children: [
-        Container(
+        StudioChromeSurface(
           height: 48,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: palette.workspaceBg,
-            border: Border(bottom: BorderSide(color: palette.border, width: 1)),
-          ),
+          bottom: true,
           child: Row(
             children: [
               Icon(LucideIcons.listMusic, size: 16, color: palette.accent),
@@ -131,11 +128,8 @@ class _MergeViewState extends State<MergeView> {
               const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: palette.surfaceBg,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: palette.border, width: 1),
-                ),
+                decoration: StudioThemeScope.styleOf(context)
+                    .chipDecoration(palette, selected: false),
                 child: Text(
                   '${widget.items.length} 首 · ${TimeFormatter.formatDurationMs(totalDurationMs)}',
                   style: StudioTypography.tabular(
@@ -226,18 +220,9 @@ class _MergeViewState extends State<MergeView> {
             },
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: widget.items.isEmpty
-                      ? palette.surfaceBg
-                      : palette.workspaceBg,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: _isDragging ? palette.accent : palette.border,
-                    width: 1,
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
+              child: StudioSurfacePanel(
+                selected: _isDragging,
+                subtle: widget.items.isEmpty,
                 child: Stack(
                   children: [
                     widget.items.isEmpty
@@ -253,13 +238,10 @@ class _MergeViewState extends State<MergeView> {
             ),
           ),
         ),
-        Container(
+        StudioChromeSurface(
           height: 56,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: palette.chromeBg,
-            border: Border(top: BorderSide(color: palette.border, width: 1)),
-          ),
+          top: true,
           child: Row(
             children: [
               ShadCheckbox(
@@ -438,6 +420,7 @@ class _MergeViewState extends State<MergeView> {
   }
 
   Widget _buildReorderableTable(StudioPalette palette, List<int> offsets) {
+    final surfaceStyle = StudioThemeScope.styleOf(context);
     final isFiltering = _searchQuery.trim().isNotEmpty;
     final visibleEntries = <({int originalIndex, AudioFileItem item})>[];
     final q = _searchQuery.trim().toLowerCase();
@@ -466,7 +449,9 @@ class _MergeViewState extends State<MergeView> {
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: palette.surfaceBg,
+            color: surfaceStyle == StudioSurfaceStyle.standard
+                ? palette.surfaceBg
+                : const Color(0x00000000),
             border: Border(bottom: BorderSide(color: palette.border, width: 1)),
           ),
           child: Row(
@@ -527,11 +512,11 @@ class _MergeViewState extends State<MergeView> {
                     height: 38,
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: selected
-                          ? palette.accentSoft
-                          : (index.isEven
-                                ? palette.workspaceBg
-                                : palette.chromeBg),
+                      color: surfaceStyle.rowBackground(
+                        palette,
+                        isEven: index.isEven,
+                        selected: selected,
+                      ),
                       border: Border(
                         left: BorderSide(
                           color: selected
